@@ -168,7 +168,7 @@ export function ServiceWorkersPage({
         {/* Designed Service Card (Featured Service Overview) */}
         <section
           aria-labelledby="selected-service-title"
-          className={`relative overflow-hidden rounded-xl sm:rounded-2xl lg:rounded-3xl bg-gradient-to-br ${
+          className={`relative rounded-xl sm:rounded-2xl lg:rounded-3xl bg-gradient-to-br ${
             service.cardBgClass ??
             category?.bgClass ??
             'from-[#0369a1] to-[#075985]'
@@ -177,16 +177,18 @@ export function ServiceWorkersPage({
           {/* Decorative Circular Service Artwork in Backdrop */}
           <div
             aria-hidden="true"
-            className="pointer-events-none hidden sm:block absolute right-4 bottom-2 w-32 h-32 lg:w-40 lg:h-40 opacity-30"
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl sm:rounded-2xl lg:rounded-3xl"
           >
-            <ServiceCardArtwork
-              categoryId={service.categoryId}
-              serviceId={service.id}
-            />
+            <div className="hidden sm:block absolute right-4 bottom-2 w-32 h-32 lg:w-40 lg:h-40 opacity-30">
+              <ServiceCardArtwork
+                categoryId={service.categoryId}
+                serviceId={service.id}
+              />
+            </div>
           </div>
 
           <div className="relative z-10 p-3.5 xs:p-4 sm:p-6 lg:p-8">
-            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 sm:gap-6">
+            <div className="relative z-20 flex flex-col lg:flex-row lg:items-start justify-between gap-4 sm:gap-6">
               {/* Left: Circular Artwork, Category, Title, Tagline, Rating */}
               <div className="flex items-start gap-3 sm:gap-5">
                 <div className="shrink-0 w-12 h-12 sm:w-16 sm:h-16 lg:w-20 lg:h-20">
@@ -206,10 +208,6 @@ export function ServiceWorkersPage({
                         Popular Service
                       </span>
                     ) : null}
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-semibold text-white">
-                      <span aria-hidden="true">⏱</span>
-                      <span>Est. {service.duration}</span>
-                    </span>
                   </div>
 
                   <h1
@@ -255,7 +253,7 @@ export function ServiceWorkersPage({
               </div>
 
               {/* Right: Location Switcher & Live Worker Count */}
-              <div className="lg:w-72 shrink-0 rounded-xl sm:rounded-2xl border border-white/20 bg-white/12 backdrop-blur-sm p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+              <div className="relative z-30 lg:w-72 shrink-0 rounded-xl sm:rounded-2xl border border-white/20 bg-white/12 backdrop-blur-sm p-3 sm:p-4 space-y-2.5 sm:space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white/85">
                     Service Location
@@ -290,7 +288,7 @@ export function ServiceWorkersPage({
             </div>
 
             {/* Service Inclusions Checklist */}
-            <div className="mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-white/15">
+            <div className="relative z-10 mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-white/15">
               <h2 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-white/80">
                 What&apos;s Included in This Service
               </h2>

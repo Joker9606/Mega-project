@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import {
   formatIndianCity,
   INDIAN_CITIES,
@@ -12,6 +20,13 @@ interface CitySelectorProps {
   variant?: 'hero' | 'form';
   hasError?: boolean;
   placeholder?: string;
+}
+
+interface DropdownPosition {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
 }
 
 const MAX_VISIBLE_RESULTS = 100;
@@ -37,15 +52,59 @@ export function CitySelector({
 }: CitySelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [dropdownPos, setDropdownPos] = useState<DropdownPosition | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const updatePosition = useCallback(() => {
+    const trigger = containerRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const desiredWidth = Math.min(
+      Math.max(rect.width, 270),
+      viewportWidth - 16
+    );
+    const clampedLeft = Math.max(
+      8,
+      Math.min(rect.left, viewportWidth - desiredWidth - 8)
+    );
+
+    const spaceBelow = viewportHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const openAbove = spaceBelow < 280 && spaceAbove > spaceBelow;
+
+    if (openAbove) {
+      setDropdownPos({
+        left: clampedLeft,
+        width: desiredWidth,
+        bottom: viewportHeight - rect.top + 6,
+      });
+    } else {
+      setDropdownPos({
+        left: clampedLeft,
+        width: desiredWidth,
+        top: rect.bottom + 6,
+      });
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    updatePosition();
+  }, [isOpen, updatePosition]);
+
   useEffect(() => {
+    if (!isOpen) return;
+
     const handleClickOutside = (event: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      const insideTrigger = containerRef.current?.contains(target);
+      const insideDropdown = dropdownRef.current?.contains(target);
+      if (!insideTrigger && !insideDropdown) {
         setIsOpen(false);
       }
     };
@@ -56,13 +115,21 @@ export function CitySelector({
       }
     };
 
+    const handleScrollOrResize = () => {
+      updatePosition();
+    };
+
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
     };
-  }, []);
+  }, [isOpen, updatePosition]);
 
   useEffect(() => {
     if (isOpen) {
@@ -92,6 +159,90 @@ export function CitySelector({
             : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15'
         }`;
 
+  const dropdownElement =
+    isOpen && dropdownPos ? (
+      <div
+        ref={dropdownRef}
+        style={{
+          position: 'fixed',
+          left: `${dropdownPos.left}px`,
+          width: `${dropdownPos.width}px`,
+          ...(dropdownPos.top !== undefined
+            ? { top: `${dropdownPos.top}px` }
+            : {}),
+          ...(dropdownPos.bottom !== undefined
+            ? { bottom: `${dropdownPos.bottom}px` }
+            : {}),
+        }}
+        className="z-[9999] rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden text-left"
+        role="dialog"
+        aria-label="Select Indian City"
+      >
+        <div className="border-b border-slate-100 p-2.5 bg-slate-50/70">
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Search across ${INDIAN_CITIES.length} Indian cities or states...`}
+            aria-label="Search city or state"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+          />
+          <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-500">
+            <span>
+              {matchingCities.length} matching{' '}
+              {matchingCities.length === 1 ? 'city' : 'cities'}
+            </span>
+            {matchingCities.length > MAX_VISIBLE_RESULTS ? (
+              <span className="truncate">
+                First {MAX_VISIBLE_RESULTS} — type to filter
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <ul
+          role="listbox"
+          aria-label="Indian cities"
+          className="max-h-56 sm:max-h-64 overflow-y-auto divide-y divide-slate-100"
+        >
+          {visibleCities.length > 0 ? (
+            visibleCities.map((city) => {
+              const label = formatIndianCity(city);
+              const isSelected = value === label;
+              return (
+                <li key={label}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onChange(label);
+                      setIsOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 sm:py-2 text-left text-xs sm:text-sm transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-50 font-semibold text-blue-700'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="truncate font-medium">{city.name}</span>
+                    <span className="shrink-0 text-[11px] text-slate-400">
+                      {city.state}
+                    </span>
+                  </button>
+                </li>
+              );
+            })
+          ) : (
+            <li className="px-3.5 py-4 text-center text-xs sm:text-sm text-slate-500">
+              No Indian city or state found for &ldquo;{search}&rdquo;.
+            </li>
+          )}
+        </ul>
+      </div>
+    ) : null;
+
   return (
     <div ref={containerRef} className="relative w-full">
       <span
@@ -120,7 +271,9 @@ export function CitySelector({
         onClick={() => setIsOpen((prev) => !prev)}
         className={buttonClasses}
       >
-        <span className={`truncate ${value ? 'text-slate-900' : 'text-slate-400'}`}>
+        <span
+          className={`truncate ${value ? 'text-slate-900' : 'text-slate-400'}`}
+        >
           {value || placeholder}
         </span>
       </button>
@@ -142,74 +295,9 @@ export function CitySelector({
         </svg>
       </span>
 
-      {isOpen && (
-        <div
-          className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 w-full sm:min-w-[270px] rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden text-left"
-          role="dialog"
-          aria-label="Select Indian City"
-        >
-          <div className="border-b border-slate-100 p-2.5 bg-slate-50/70">
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Search across ${INDIAN_CITIES.length} Indian cities or states...`}
-              aria-label="Search city or state"
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
-            />
-            <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-500">
-              <span>
-                {matchingCities.length} matching{' '}
-                {matchingCities.length === 1 ? 'city' : 'cities'}
-              </span>
-              {matchingCities.length > MAX_VISIBLE_RESULTS ? (
-                <span className="truncate">First {MAX_VISIBLE_RESULTS} — type to filter</span>
-              ) : null}
-            </div>
-          </div>
-
-          <ul
-            role="listbox"
-            aria-label="Indian cities"
-            className="max-h-56 sm:max-h-64 overflow-y-auto divide-y divide-slate-100"
-          >
-            {visibleCities.length > 0 ? (
-              visibleCities.map((city) => {
-                const label = formatIndianCity(city);
-                const isSelected = value === label;
-                return (
-                  <li key={label}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        onChange(label);
-                        setIsOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 sm:py-2 text-left text-xs sm:text-sm transition-colors cursor-pointer ${
-                        isSelected
-                          ? 'bg-blue-50 font-semibold text-blue-700'
-                          : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                      }`}
-                    >
-                      <span className="truncate font-medium">{city.name}</span>
-                      <span className="shrink-0 text-[11px] text-slate-400">
-                        {city.state}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })
-            ) : (
-              <li className="px-3.5 py-4 text-center text-xs sm:text-sm text-slate-500">
-                No Indian city or state found for &ldquo;{search}&rdquo;.
-              </li>
-            )}
-          </ul>
-        </div>
-      )}
+      {dropdownElement && typeof document !== 'undefined'
+        ? createPortal(dropdownElement, document.body)
+        : null}
     </div>
   );
 }
