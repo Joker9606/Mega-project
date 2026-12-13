@@ -1924,19 +1924,30 @@ export function MyBookingsPage({
                       key={slot.id}
                       type="button"
                       disabled={isDisabled}
+                      aria-disabled={isDisabled}
                       onClick={() => {
+                        if (isDisabled) return;
                         setRescheduleSlot(slot.label);
                         setRescheduleError(null);
                       }}
+                      title={
+                        isPastSlot
+                          ? 'This time slot has already passed'
+                          : isOutsideWorkerHours
+                            ? 'Outside worker hours'
+                            : undefined
+                      }
                       className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-all ${
-                        isDisabled
-                          ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
-                          : isSelected
-                            ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/15 cursor-pointer'
-                            : 'border-slate-200 bg-white hover:border-slate-300 cursor-pointer'
+                        isPastSlot
+                          ? 'border-slate-200/80 bg-slate-100/75 text-slate-400 opacity-55 cursor-not-allowed select-none'
+                          : isDisabled
+                            ? 'border-slate-200 bg-slate-100 text-slate-400 opacity-75 cursor-not-allowed select-none'
+                            : isSelected
+                              ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/15 cursor-pointer'
+                              : 'border-slate-200 bg-white hover:border-slate-300 cursor-pointer'
                       }`}
                     >
-                      <div>
+                      <div className={isPastSlot ? 'blur-[0.9px]' : undefined}>
                         <div
                           className={`text-xs sm:text-sm font-semibold ${
                             isDisabled
@@ -1950,7 +1961,7 @@ export function MyBookingsPage({
                         </div>
                         <div className="text-[11px] text-slate-500">
                           {isPastSlot
-                            ? 'Slot passed'
+                            ? 'Time passed'
                             : isOutsideWorkerHours
                               ? 'Outside worker hours'
                               : slot.period}

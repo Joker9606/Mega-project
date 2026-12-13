@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { HomeServiceItem, ServiceCategory } from '../data/servicesData';
 import {
   TIME_SLOT_OPTIONS,
@@ -6,7 +6,9 @@ import {
   getActiveBookingsForWorkerDateSlot,
   getQuickDates,
   getWorkerDateAvailability,
+  isBookingSlotInPast,
   isSlotEnabledForWorker,
+  toLocalDateInputValue,
 } from '../utils/bookingSchedule';
 import {
   type BookingRecord,
@@ -51,6 +53,77 @@ interface BookingFormErrors {
   location?: string;
 }
 
+interface SlotAvailabilityResult {
+  enabled: boolean;
+  isPast: boolean;
+  alreadyBooked: boolean;
+  reason?: string;
+}
+
+function evaluateSlotAvailability(
+  worker: WorkerProfile | undefined,
+  dateIso: string,
+  slotId: string,
+  slotLabel: string,
+  bookings: BookingRecord[],
+  now: Date
+): SlotAvailabilityResult {
+  if (isBookingSlotInPast(dateIso, slotLabel, now)) {
+    return {
+      enabled: false,
+      isPast: true,
+      alreadyBooked: false,
+      reason: 'Time passed',
+    };
+  }
+  if (!worker) {
+    return { enabled: true, isPast: false, alreadyBooked: false };
+  }
+  if (!isSlotEnabledForWorker(worker, slotId)) {
+    return {
+      enabled: false,
+      isPast: false,
+      alreadyBooked: false,
+      reason: 'Outside worker hours',
+    };
+  }
+  const conflicts = getActiveBookingsForWorkerDateSlot(
+    bookings,
+    worker.id,
+    dateIso,
+    slotLabel
+  );
+  if (conflicts.length > 0) {
+    return {
+      enabled: false,
+      isPast: false,
+      alreadyBooked: true,
+      reason: 'Already booked',
+    };
+  }
+  return { enabled: true, isPast: false, alreadyBooked: false };
+}
+
+function findFirstEnabledSlotLabel(
+  worker: WorkerProfile | undefined,
+  dateIso: string,
+  bookings: BookingRecord[],
+  now: Date
+): string {
+  const first = TIME_SLOT_OPTIONS.find(
+    (slot) =>
+      evaluateSlotAvailability(
+        worker,
+        dateIso,
+        slot.id,
+        slot.label,
+        bookings,
+        now
+      ).enabled
+  );
+  return first?.label ?? '';
+}
+
 export function BookingPage({
   service,
   category,
@@ -70,8 +143,17 @@ export function BookingPage({
   onSaveNewAddress,
   onConfirmBooking,
 }: BookingPageProps) {
-  const quickDates = useMemo(() => getQuickDates(), []);
-  const todayIso = quickDates[0].iso;
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(new Date());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const quickDates = useMemo(() => getQuickDates(now), [now]);
+  const todayIso = toLocalDateInputValue(now);
 
   const matchingCityDefault = useMemo(
     () =>
@@ -81,18 +163,22 @@ export function BookingPage({
     [city, savedAddresses]
   );
 
-  const [selectedWorkerId, setSelectedWorkerId] = useState<string>(() => {
+  const initialWorker = useMemo(() => {
     if (
       initialWorkerId &&
       availableWorkers.some((w) => w.id === initialWorkerId)
     ) {
-      return initialWorkerId;
+      return availableWorkers.find((w) => w.id === initialWorkerId);
     }
-    return availableWorkers[0]?.id ?? '';
-  });
+    return availableWorkers[0];
+  }, [availableWorkers, initialWorkerId]);
+
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string>(
+    () => initialWorker?.id ?? ''
+  );
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-  const [selectedSlot, setSelectedSlot] = useState<string>(
-    TIME_SLOT_OPTIONS[0].label
+  const [selectedSlot, setSelectedSlot] = useState<string>(() =>
+    findFirstEnabledSlotLabel(initialWorker, todayIso, bookings, now)
   );
   const [serviceLocation, setServiceLocation] = useState<string>(
     () => matchingCityDefault?.addressLine ?? ''
@@ -132,36 +218,42 @@ export function BookingPage({
     [selectedDate, selectedWorker]
   );
 
-  const getSlotAvailability = (
-    worker: WorkerProfile | undefined,
-    dateIso: string,
-    slotId: string,
-    slotLabel: string
-  ): { enabled: boolean; alreadyBooked: boolean; reason?: string } => {
-    if (!worker) return { enabled: true, alreadyBooked: false };
-    const slotEnabled = isSlotEnabledForWorker(worker, slotId);
-    if (!slotEnabled) {
-      return {
-        enabled: false,
-        alreadyBooked: false,
-        reason: 'Outside worker hours',
-      };
-    }
-    const conflicts = getActiveBookingsForWorkerDateSlot(
-      bookings,
-      worker.id,
-      dateIso,
-      slotLabel
+  useEffect(() => {
+    const currentOption = TIME_SLOT_OPTIONS.find(
+      (slot) => slot.label === selectedSlot
     );
-    if (conflicts.length > 0) {
-      return {
-        enabled: false,
-        alreadyBooked: true,
-        reason: 'Already booked',
-      };
+    const isCurrentValid = currentOption
+      ? evaluateSlotAvailability(
+          selectedWorker,
+          selectedDate,
+          currentOption.id,
+          currentOption.label,
+          bookings,
+          now
+        ).enabled
+      : false;
+
+    if (!isCurrentValid) {
+      const nextValid = findFirstEnabledSlotLabel(
+        selectedWorker,
+        selectedDate,
+        bookings,
+        now
+      );
+      if (nextValid !== selectedSlot) {
+        setSelectedSlot(nextValid);
+      }
     }
-    return { enabled: true, alreadyBooked: false };
-  };
+  }, [bookings, now, selectedDate, selectedSlot, selectedWorker]);
+
+  const allSlotsPassedForDate = useMemo(
+    () =>
+      Boolean(selectedDate) &&
+      TIME_SLOT_OPTIONS.every((slot) =>
+        isBookingSlotInPast(selectedDate, slot.label, now)
+      ),
+    [now, selectedDate]
+  );
 
   const validateForm = (
     workerIdVal: string,
@@ -191,15 +283,24 @@ export function BookingPage({
     }
 
     if (!slotVal) {
-      next.timeSlot = 'Please select a preferred time slot.';
+      next.timeSlot = TIME_SLOT_OPTIONS.every((slot) =>
+        isBookingSlotInPast(dateVal, slot.label, now)
+      )
+        ? 'All time slots for this date have passed. Please choose another date.'
+        : 'Please select an upcoming time slot.';
+    } else if (isBookingSlotInPast(dateVal, slotVal, now)) {
+      next.timeSlot =
+        'Selected time slot has already passed. Please choose an upcoming time slot.';
     } else if (workerObj) {
       const slotOption = TIME_SLOT_OPTIONS.find((s) => s.label === slotVal);
       if (slotOption) {
-        const slotCheck = getSlotAvailability(
+        const slotCheck = evaluateSlotAvailability(
           workerObj,
           dateVal,
           slotOption.id,
-          slotOption.label
+          slotOption.label,
+          bookings,
+          now
         );
         if (!slotCheck.enabled) {
           next.timeSlot = slotCheck.alreadyBooked
@@ -232,6 +333,21 @@ export function BookingPage({
   };
 
   const handleSlotChange = (value: string) => {
+    const slotOption = TIME_SLOT_OPTIONS.find((s) => s.label === value);
+    if (slotOption) {
+      const slotStatus = evaluateSlotAvailability(
+        selectedWorker,
+        selectedDate,
+        slotOption.id,
+        slotOption.label,
+        bookings,
+        now
+      );
+      if (!slotStatus.enabled) {
+        return;
+      }
+    }
+
     setSelectedSlot(value);
     if (hasSubmitted) {
       setErrors((prev) => ({
@@ -806,29 +922,42 @@ export function BookingPage({
                   <div className="mt-3.5 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
                     {TIME_SLOT_OPTIONS.map((slot) => {
                       const isSelected = selectedSlot === slot.label;
-                      const slotStatus = getSlotAvailability(
+                      const slotStatus = evaluateSlotAvailability(
                         selectedWorker,
                         selectedDate,
                         slot.id,
-                        slot.label
+                        slot.label,
+                        bookings,
+                        now
                       );
                       const isDisabled = !slotStatus.enabled;
+                      const isPast = slotStatus.isPast;
                       return (
                         <button
                           key={slot.id}
                           type="button"
                           disabled={isDisabled}
+                          aria-disabled={isDisabled}
                           onClick={() => handleSlotChange(slot.label)}
                           aria-pressed={isSelected}
+                          title={
+                            isPast
+                              ? 'This time slot has already passed'
+                              : isDisabled
+                                ? slotStatus.reason
+                                : undefined
+                          }
                           className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3 text-left transition-all ${
-                            isDisabled
-                              ? 'border-slate-200 bg-slate-100/80 text-slate-400 cursor-not-allowed'
-                              : isSelected
-                                ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/15 cursor-pointer'
-                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70 cursor-pointer'
+                            isPast
+                              ? 'border-slate-200/80 bg-slate-100/75 text-slate-400 opacity-55 cursor-not-allowed select-none'
+                              : isDisabled
+                                ? 'border-slate-200 bg-slate-100/80 text-slate-400 opacity-75 cursor-not-allowed select-none'
+                                : isSelected
+                                  ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/15 cursor-pointer'
+                                  : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70 cursor-pointer'
                           }`}
                         >
-                          <div>
+                          <div className={isPast ? 'blur-[0.9px]' : undefined}>
                             <div
                               className={`text-xs sm:text-sm font-semibold ${
                                 isDisabled
@@ -860,6 +989,13 @@ export function BookingPage({
                       );
                     })}
                   </div>
+                  {allSlotsPassedForDate ? (
+                    <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                      All time slots for {formatReadableDate(selectedDate)} have
+                      already passed. Please select Tomorrow or another upcoming
+                      date.
+                    </div>
+                  ) : null}
                   {errors.timeSlot ? (
                     <p
                       role="alert"
@@ -1099,8 +1235,12 @@ export function BookingPage({
                     </div>
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-slate-500 shrink-0">Time Slot</dt>
-                      <dd className="font-semibold text-slate-900 text-right">
-                        {selectedSlot}
+                      <dd
+                        className={`text-right font-semibold ${
+                          selectedSlot ? 'text-slate-900' : 'text-amber-700'
+                        }`}
+                      >
+                        {selectedSlot || 'Select an upcoming slot'}
                       </dd>
                     </div>
                     <div className="flex items-start justify-between gap-3">

@@ -246,6 +246,19 @@ export function getBookingBucket(
   return 'upcoming';
 }
 
+/**
+ * Returns true if the booking slot's start time has already started or passed.
+ */
+export function isBookingSlotInPast(
+  isoDate: string,
+  timeSlot: string,
+  now: Date = new Date()
+): boolean {
+  const range = parseBookingSlotRange(isoDate, timeSlot);
+  if (!range) return false;
+  return range.start.getTime() <= now.getTime();
+}
+
 export function evaluateRescheduleTargetSlot(
   isoDate: string,
   timeSlot: string,
