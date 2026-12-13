@@ -1,0 +1,1348 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { DEFAULT_INDIAN_CITY } from '../data/indianCities';
+import {
+  SERVICE_CATEGORIES,
+  type CategoryId,
+  type ServiceCategory,
+} from '../data/servicesData';
+import {
+  formatAadhaar,
+  isReservedPlatformEmail,
+  sanitizeLettersAndSpaces,
+  sanitizePhone,
+  validateAadhaar,
+  validateAddress,
+  validateCity,
+  validateEmail,
+  validateLoginIdentifier,
+  validateName,
+  validatePassword,
+  validatePhone,
+  validateServiceCategories,
+  validateServiceType,
+  verifyPlatformAdminAccess,
+  type AuthFieldName,
+  type AuthMode,
+  type AuthenticatedRole,
+  type FieldErrors,
+  type LoginValues,
+  type RegisterConsumerValues,
+  type RegisterWorkerValues,
+  type UserRole,
+} from '../utils/authValidation';
+import {
+  generateNextUserId,
+  type StoredAccount,
+} from '../utils/networkStore';
+import { BrandLogo } from './BrandLogo';
+import { CitySelector } from './CitySelector';
+
+export interface AuthenticatedUser {
+  id: string;
+  identifier: string;
+  role: AuthenticatedRole;
+  name: string;
+  city: string;
+}
+
+interface AuthPageProps {
+  initialMode: AuthMode;
+  initialRole: UserRole;
+  accounts: StoredAccount[];
+  categories?: ServiceCategory[];
+  requireWorkerApproval?: boolean;
+  onRegisterAccount: (account: StoredAccount) => void;
+  onBackHome: () => void;
+  onLoginSuccess: (user: AuthenticatedUser) => void;
+}
+
+interface SubmissionSummary {
+  mode: AuthMode;
+  role: UserRole;
+  submittedAt: string;
+  registeredUser: AuthenticatedUser;
+}
+
+const INITIAL_CONSUMER: RegisterConsumerValues = {
+  name: '',
+  phone: '',
+  email: '',
+  city: DEFAULT_INDIAN_CITY,
+  address: '',
+  password: '',
+};
+
+const INITIAL_WORKER: RegisterWorkerValues = {
+  name: '',
+  phone: '',
+  email: '',
+  city: DEFAULT_INDIAN_CITY,
+  serviceCategories: [],
+  serviceType: '',
+  aadhaar: '',
+  password: '',
+};
+
+const INITIAL_LOGIN: LoginValues = {
+  identifier: '',
+  password: '',
+};
+
+function getInputClasses(hasError: boolean, extraRightPadding = false): string {
+  const base =
+    'w-full rounded-xl border px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2';
+  const padding = extraRightPadding ? 'pr-11' : '';
+  const state = hasError
+    ? 'border-red-500 bg-red-50/30 focus:border-red-500 focus:ring-red-500/20'
+    : 'border-slate-200 bg-white hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15';
+  return `${base} ${padding} ${state}`;
+}
+
+interface FieldWrapperProps {
+  id: string;
+  label: string;
+  error?: string;
+  required?: boolean;
+  children: ReactNode;
+}
+
+function FieldWrapper({
+  id,
+  label,
+  error,
+  required = true,
+  children,
+}: FieldWrapperProps) {
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className="mb-1.5 flex items-center justify-between text-sm font-medium text-slate-800"
+      >
+        <span>
+          {label}
+          {required && <span className="ml-0.5 text-red-500">*</span>}
+        </span>
+      </label>
+      {children}
+      {error ? (
+        <p
+          id={`${id}-error`}
+          role="alert"
+          className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-red-600"
+        >
+          <svg
+            aria-hidden="true"
+            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" x2="12" y1="8" y2="12" />
+            <line x1="12" x2="12.01" y1="16" y2="16" />
+          </svg>
+          <span>{error}</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+interface PasswordInputProps {
+  id: string;
+  value: string;
+  placeholder: string;
+  autoComplete: string;
+  hasError: boolean;
+  showPassword: boolean;
+  onToggleShow: () => void;
+  onChange: (value: string) => void;
+  onBlur: () => void;
+}
+
+function PasswordInput({
+  id,
+  value,
+  placeholder,
+  autoComplete,
+  hasError,
+  showPassword,
+  onToggleShow,
+  onChange,
+  onBlur,
+}: PasswordInputProps) {
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type={showPassword ? 'text' : 'password'}
+        value={value}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        aria-invalid={hasError}
+        aria-describedby={hasError ? `${id}-error` : undefined}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
+        className={getInputClasses(hasError, true)}
+      />
+      <button
+        type="button"
+        onClick={onToggleShow}
+        aria-label={showPassword ? 'Hide password' : 'Show password'}
+        aria-pressed={showPassword}
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+      >
+        {showPassword ? (
+          <svg
+            aria-hidden="true"
+            className="h-4.5 w-4.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+            <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+            <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+            <path d="m2 2 20 20" />
+          </svg>
+        ) : (
+          <svg
+            aria-hidden="true"
+            className="h-4.5 w-4.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
+
+export function AuthPage({
+  initialMode,
+  initialRole,
+  accounts,
+  categories,
+  requireWorkerApproval = false,
+  onRegisterAccount,
+  onBackHome,
+  onLoginSuccess,
+}: AuthPageProps) {
+  const activeCategories = (categories ?? SERVICE_CATEGORIES).filter(
+    (c) => c.isActive !== false
+  );
+  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [role, setRole] = useState<UserRole>(initialRole);
+
+  const [consumerForm, setConsumerForm] =
+    useState<RegisterConsumerValues>(INITIAL_CONSUMER);
+  const [workerForm, setWorkerForm] =
+    useState<RegisterWorkerValues>(INITIAL_WORKER);
+  const [loginForm, setLoginForm] = useState<LoginValues>(INITIAL_LOGIN);
+
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Partial<Record<AuthFieldName, boolean>>>(
+    {}
+  );
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [summary, setSummary] = useState<SubmissionSummary | null>(null);
+
+  const resetValidationState = () => {
+    setErrors({});
+    setAuthError(null);
+    setTouched({});
+    setHasAttemptedSubmit(false);
+    setSummary(null);
+  };
+
+  const handleModeChange = (nextMode: AuthMode) => {
+    if (nextMode === mode) return;
+    if (nextMode === 'login') {
+      const registeredIdentifier =
+        role === 'consumer' ? consumerForm.email : workerForm.email;
+      if (registeredIdentifier && !loginForm.identifier) {
+        setLoginForm((prev) => ({ ...prev, identifier: registeredIdentifier }));
+      }
+    }
+    setMode(nextMode);
+    setShowPassword(false);
+    resetValidationState();
+  };
+
+  const handleRoleChange = (nextRole: UserRole) => {
+    if (nextRole === role) return;
+    setRole(nextRole);
+    resetValidationState();
+  };
+
+  const setFieldError = (field: AuthFieldName, message?: string) => {
+    setErrors((prev) => {
+      if (!message) {
+        if (!(field in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[field];
+        return copy;
+      }
+      return { ...prev, [field]: message };
+    });
+  };
+
+  const validateSingleField = (
+    field: AuthFieldName,
+    value: string
+  ): string | undefined => {
+    switch (field) {
+      case 'name':
+        return validateName(value);
+      case 'phone':
+        return validatePhone(value);
+      case 'email':
+        return validateEmail(value);
+      case 'city':
+        return validateCity(value);
+      case 'address':
+        return validateAddress(value);
+      case 'serviceType':
+        return validateServiceType(value);
+      case 'aadhaar':
+        return validateAadhaar(value);
+      case 'identifier':
+        return validateLoginIdentifier(value);
+      case 'password':
+        return validatePassword(value);
+      case 'serviceCategories':
+        return validateServiceCategories(workerForm.serviceCategories);
+    }
+  };
+
+  const handleBlur = (field: AuthFieldName, value: string) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    setFieldError(field, validateSingleField(field, value));
+  };
+
+  const revalidateIfActive = (field: AuthFieldName, value: string) => {
+    if (touched[field] || hasAttemptedSubmit) {
+      setFieldError(field, validateSingleField(field, value));
+    } else {
+      setFieldError(field, undefined);
+    }
+  };
+
+  const handleLettersFieldChange = (
+    field: 'name' | 'serviceType',
+    raw: string
+  ) => {
+    const { value, hadInvalidChars } = sanitizeLettersAndSpaces(raw);
+    if (mode === 'register' && role === 'consumer') {
+      setConsumerForm((prev) => ({ ...prev, name: value }));
+    } else if (mode === 'register' && role === 'worker') {
+      setWorkerForm((prev) => ({ ...prev, [field]: value }));
+    }
+
+    if (hadInvalidChars) {
+      setTouched((prev) => ({ ...prev, [field]: true }));
+      setFieldError(
+        field,
+        'Letters and spaces only — digits and symbols are blocked.'
+      );
+      return;
+    }
+
+    revalidateIfActive(field, value);
+  };
+
+  const handlePhoneChange = (raw: string) => {
+    const { value, hadInvalidChars } = sanitizePhone(raw);
+    if (role === 'consumer') {
+      setConsumerForm((prev) => ({ ...prev, phone: value }));
+    } else {
+      setWorkerForm((prev) => ({ ...prev, phone: value }));
+    }
+
+    if (hadInvalidChars) {
+      setTouched((prev) => ({ ...prev, phone: true }));
+      setFieldError('phone', 'Numbers only — letters and symbols are removed.');
+      return;
+    }
+
+    revalidateIfActive('phone', value);
+  };
+
+  const handleEmailChange = (value: string) => {
+    if (role === 'consumer') {
+      setConsumerForm((prev) => ({ ...prev, email: value }));
+    } else {
+      setWorkerForm((prev) => ({ ...prev, email: value }));
+    }
+    revalidateIfActive('email', value);
+  };
+
+  const handleCityChange = (cityLabel: string) => {
+    if (role === 'consumer') {
+      setConsumerForm((prev) => ({ ...prev, city: cityLabel }));
+    } else {
+      setWorkerForm((prev) => ({ ...prev, city: cityLabel }));
+    }
+    revalidateIfActive('city', cityLabel);
+  };
+
+  const handleSelectWorkerCategory = (categoryId: CategoryId) => {
+    setWorkerForm((prev) => {
+      const next: CategoryId[] = [categoryId];
+      if (touched.serviceCategories || hasAttemptedSubmit) {
+        setFieldError('serviceCategories', validateServiceCategories(next));
+      }
+      return { ...prev, serviceCategories: next };
+    });
+  };
+
+  const handleAddressChange = (value: string) => {
+    setConsumerForm((prev) => ({ ...prev, address: value }));
+    if (value && /[^A-Za-z0-9\s/,#.-]/.test(value)) {
+      setTouched((prev) => ({ ...prev, address: true }));
+      setFieldError(
+        'address',
+        'Address can include only letters, numbers, spaces, and common symbols (/, ,, -, #, .).'
+      );
+      return;
+    }
+    revalidateIfActive('address', value);
+  };
+
+  const handleAadhaarChange = (raw: string) => {
+    const { value, hadInvalidChars } = formatAadhaar(raw);
+    setWorkerForm((prev) => ({ ...prev, aadhaar: value }));
+
+    if (hadInvalidChars) {
+      setTouched((prev) => ({ ...prev, aadhaar: true }));
+      setFieldError(
+        'aadhaar',
+        'Numbers only — non-digit characters are not allowed.'
+      );
+      return;
+    }
+
+    revalidateIfActive('aadhaar', value);
+  };
+
+  const handlePasswordChange = (value: string) => {
+    if (mode === 'login') {
+      setLoginForm((prev) => ({ ...prev, password: value }));
+    } else if (role === 'consumer') {
+      setConsumerForm((prev) => ({ ...prev, password: value }));
+    } else {
+      setWorkerForm((prev) => ({ ...prev, password: value }));
+    }
+    revalidateIfActive('password', value);
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setHasAttemptedSubmit(true);
+    setAuthError(null);
+
+    const nextErrors: FieldErrors = {};
+
+    if (mode === 'login') {
+      const idErr = validateLoginIdentifier(loginForm.identifier);
+      const pwErr = validatePassword(loginForm.password);
+      if (idErr) nextErrors.identifier = idErr;
+      if (pwErr) nextErrors.password = pwErr;
+
+      setTouched({ identifier: true, password: true });
+      setErrors(nextErrors);
+
+      if (Object.keys(nextErrors).length > 0) return;
+
+      if (
+        verifyPlatformAdminAccess(loginForm.identifier, loginForm.password)
+      ) {
+        onLoginSuccess({
+          id: 'ADMIN-00001',
+          identifier: loginForm.identifier.trim().toLowerCase(),
+          role: 'admin',
+          name: 'Platform Admin',
+          city: 'All Cities',
+        });
+        return;
+      }
+
+      const normalizedId = loginForm.identifier.trim().toLowerCase();
+      const matched = accounts.find(
+        (acc) =>
+          acc.email.toLowerCase() === normalizedId ||
+          acc.phone === normalizedId
+      );
+
+      if (!matched) {
+        setAuthError(
+          'No registered account found for this email or phone number. Please register first.'
+        );
+        return;
+      }
+
+      if (matched.role !== role) {
+        setAuthError(
+          `This account is registered as a ${
+            matched.role === 'consumer' ? 'User (Consumer)' : 'Worker'
+          }. Switch the role selector above to log in.`
+        );
+        return;
+      }
+
+      if (matched.password !== loginForm.password) {
+        setAuthError('Incorrect password. Please check and try again.');
+        return;
+      }
+
+      if (matched.isBlocked) {
+        setAuthError(
+          matched.blockedReason
+            ? `Your account has been suspended: ${matched.blockedReason}`
+            : 'Your account has been suspended by platform administration. Please contact support.'
+        );
+        return;
+      }
+
+      onLoginSuccess({
+        id: matched.id,
+        identifier: matched.email || matched.phone,
+        role: matched.role,
+        name: matched.name,
+        city: matched.city,
+      });
+      return;
+    }
+
+    if (role === 'consumer') {
+      const nameErr = validateName(consumerForm.name);
+      const phoneErr = validatePhone(consumerForm.phone);
+      const emailErr = validateEmail(consumerForm.email);
+      const cityErr = validateCity(consumerForm.city);
+      const addrErr = validateAddress(consumerForm.address);
+      const pwErr = validatePassword(consumerForm.password);
+
+      if (nameErr) nextErrors.name = nameErr;
+      if (phoneErr) nextErrors.phone = phoneErr;
+      if (emailErr) nextErrors.email = emailErr;
+      if (cityErr) nextErrors.city = cityErr;
+      if (addrErr) nextErrors.address = addrErr;
+      if (pwErr) nextErrors.password = pwErr;
+
+      setTouched({
+        name: true,
+        phone: true,
+        email: true,
+        city: true,
+        address: true,
+        password: true,
+      });
+      setErrors(nextErrors);
+
+      if (Object.keys(nextErrors).length > 0) return;
+
+      const emailLower = consumerForm.email.trim().toLowerCase();
+      const phoneTrim = consumerForm.phone.trim();
+      if (isReservedPlatformEmail(emailLower)) {
+        setAuthError('This email address is unavailable. Please use another.');
+        return;
+      }
+      const duplicate = accounts.find(
+        (acc) =>
+          acc.email.toLowerCase() === emailLower || acc.phone === phoneTrim
+      );
+      if (duplicate) {
+        setAuthError(
+          'An account with this email or phone number already exists. Please log in instead.'
+        );
+        return;
+      }
+
+      const trimmedAddress = consumerForm.address.trim();
+      const newAccount: StoredAccount = {
+        id: generateNextUserId(accounts, 'consumer'),
+        role: 'consumer',
+        name: consumerForm.name.trim(),
+        phone: phoneTrim,
+        email: consumerForm.email.trim(),
+        city: consumerForm.city,
+        address: trimmedAddress,
+        savedAddresses: [
+          {
+            id: `ADDR-${Date.now().toString(36).toUpperCase()}`,
+            label: 'Home',
+            addressLine: trimmedAddress,
+            city: consumerForm.city,
+            isDefault: true,
+          },
+        ],
+        password: consumerForm.password,
+        createdAt: new Date().toISOString(),
+      };
+
+      onRegisterAccount(newAccount);
+      setSummary({
+        mode: 'register',
+        role: 'consumer',
+        submittedAt: new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        registeredUser: {
+          id: newAccount.id,
+          identifier: newAccount.email,
+          role: 'consumer',
+          name: newAccount.name,
+          city: newAccount.city,
+        },
+      });
+      return;
+    }
+
+    // Worker registration
+    const nameErr = validateName(workerForm.name);
+    const phoneErr = validatePhone(workerForm.phone);
+    const emailErr = validateEmail(workerForm.email);
+    const cityErr = validateCity(workerForm.city);
+    const catErr = validateServiceCategories(workerForm.serviceCategories);
+    const serviceErr = validateServiceType(workerForm.serviceType);
+    const aadhaarErr = validateAadhaar(workerForm.aadhaar);
+    const pwErr = validatePassword(workerForm.password);
+
+    if (nameErr) nextErrors.name = nameErr;
+    if (phoneErr) nextErrors.phone = phoneErr;
+    if (emailErr) nextErrors.email = emailErr;
+    if (cityErr) nextErrors.city = cityErr;
+    if (catErr) nextErrors.serviceCategories = catErr;
+    if (serviceErr) nextErrors.serviceType = serviceErr;
+    if (aadhaarErr) nextErrors.aadhaar = aadhaarErr;
+    if (pwErr) nextErrors.password = pwErr;
+
+    setTouched({
+      name: true,
+      phone: true,
+      email: true,
+      city: true,
+      serviceCategories: true,
+      serviceType: true,
+      aadhaar: true,
+      password: true,
+    });
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) return;
+
+    const emailLower = workerForm.email.trim().toLowerCase();
+    const phoneTrim = workerForm.phone.trim();
+    if (isReservedPlatformEmail(emailLower)) {
+      setAuthError('This email address is unavailable. Please use another.');
+      return;
+    }
+    const duplicate = accounts.find(
+      (acc) =>
+        acc.email.toLowerCase() === emailLower || acc.phone === phoneTrim
+    );
+    if (duplicate) {
+      setAuthError(
+        'An account with this email or phone number already exists. Please log in instead.'
+      );
+      return;
+    }
+
+    const aadhaarDigits = workerForm.aadhaar.replace(/\D/g, '');
+    const newWorkerAccount: StoredAccount = {
+      id: generateNextUserId(accounts, 'worker'),
+      role: 'worker',
+      name: workerForm.name.trim(),
+      phone: phoneTrim,
+      email: workerForm.email.trim(),
+      city: workerForm.city,
+      serviceCategoryIds: workerForm.serviceCategories.slice(0, 1),
+      serviceDetails: workerForm.serviceType.trim(),
+      aadhaarLast4: aadhaarDigits.slice(-4),
+      password: workerForm.password,
+      isAvailable: true,
+      workerApprovalStatus: requireWorkerApproval ? 'Pending' : 'Approved',
+      isVerifiedByAdmin: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    onRegisterAccount(newWorkerAccount);
+    setSummary({
+      mode: 'register',
+      role: 'worker',
+      submittedAt: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      registeredUser: {
+        id: newWorkerAccount.id,
+        identifier: newWorkerAccount.email,
+        role: 'worker',
+        name: newWorkerAccount.name,
+        city: newWorkerAccount.city,
+      },
+    });
+  };
+
+  const activePassword =
+    mode === 'login'
+      ? loginForm.password
+      : role === 'consumer'
+        ? consumerForm.password
+        : workerForm.password;
+
+  const activePhone =
+    role === 'consumer' ? consumerForm.phone : workerForm.phone;
+
+  const activeCity =
+    role === 'consumer' ? consumerForm.city : workerForm.city;
+
+  return (
+    <div className="relative min-h-dvh flex flex-col bg-white text-slate-900">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[480px] bg-[radial-gradient(ellipse_75%_60%_at_50%_-10%,rgba(37,99,235,0.1),rgba(59,130,246,0.03)_55%,transparent)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[420px] opacity-30 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_70%_70%_at_50%_30%,#000_25%,transparent_100%)]"
+      />
+
+      {/* Top Bar */}
+      <header className="relative z-10 w-full border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl xl:max-w-7xl px-3.5 xs:px-4 sm:px-6 lg:px-8 py-3 sm:py-3.5 lg:py-4 flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <BrandLogo onClick={onBackHome} />
+          </div>
+
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-medium text-slate-700 shadow-2xs hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-700 transition-all cursor-pointer"
+          >
+            <span aria-hidden="true">←</span>
+            <span className="hidden xs:inline">Back to Home</span>
+            <span className="xs:hidden">Home</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Centered Auth Card */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-3.5 xs:px-4 sm:px-6 lg:px-8 py-7 sm:py-12">
+        <div className="w-full max-w-lg">
+          <div className="rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white p-4 xs:p-5 sm:p-8 shadow-xl shadow-slate-900/5">
+            {/* Mode Switcher: Register | Log In */}
+            <div
+              role="tablist"
+              aria-label="Authentication mode"
+              className="grid grid-cols-2 rounded-xl bg-slate-100 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
+                onClick={() => handleModeChange('register')}
+                className={`rounded-lg py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  mode === 'register'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Register
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'login'}
+                onClick={() => handleModeChange('login')}
+                className={`rounded-lg py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  mode === 'login'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Log In
+              </button>
+            </div>
+
+            {/* Heading */}
+            <div className="mt-5 sm:mt-6 text-center sm:text-left">
+              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                {mode === 'register'
+                  ? role === 'consumer'
+                    ? 'Create your Consumer account'
+                    : 'Create your Worker account'
+                  : 'Welcome back'}
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                {mode === 'register'
+                  ? role === 'consumer'
+                    ? 'Sign up to find real available workers in your city.'
+                    : 'Register your skills and city so nearby residents can book you.'
+                  : 'Sign in with your registered email or 10-digit phone number.'}
+              </p>
+            </div>
+
+            {/* Role Selector */}
+            <div className="mt-5">
+              <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Select Role
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Account role"
+                className="grid grid-cols-2 gap-2 sm:gap-2.5"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={role === 'consumer'}
+                  onClick={() => handleRoleChange('consumer')}
+                  className={`flex items-center gap-2 sm:gap-2.5 rounded-xl border px-2.5 sm:px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                    role === 'consumer'
+                      ? 'border-blue-600 bg-blue-50/70 text-blue-700 ring-2 ring-blue-600/15'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      role === 'consumer'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      className="h-4 w-4"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs sm:text-sm font-semibold leading-tight">
+                      User
+                    </span>
+                    <span className="block truncate text-[11px] sm:text-xs opacity-80">
+                      Consumer
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={role === 'worker'}
+                  onClick={() => handleRoleChange('worker')}
+                  className={`flex items-center gap-2 sm:gap-2.5 rounded-xl border px-2.5 sm:px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                    role === 'worker'
+                      ? 'border-blue-600 bg-blue-50/70 text-blue-700 ring-2 ring-blue-600/15'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      role === 'worker'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      className="h-4 w-4"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                    </svg>
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs sm:text-sm font-semibold leading-tight">
+                      Worker
+                    </span>
+                    <span className="block truncate text-[11px] sm:text-xs opacity-80">
+                      Service Provider
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {authError ? (
+              <div
+                role="alert"
+                className="mt-5 rounded-xl border border-red-200 bg-red-50/70 px-4 py-3 text-xs sm:text-sm text-red-700"
+              >
+                <p className="font-medium">{authError}</p>
+                {mode === 'login' && authError.includes('Please register') && (
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange('register')}
+                    className="mt-1.5 font-semibold text-red-800 underline underline-offset-4 hover:text-red-950 cursor-pointer"
+                  >
+                    Create a new account now →
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {/* Confirmation Summary View OR Form */}
+            {summary ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                    <svg
+                      aria-hidden="true"
+                      className="h-5 w-5"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  </span>
+                  <div>
+                    <h2 className="font-display text-base font-bold text-slate-900">
+                      {summary.role === 'consumer'
+                        ? 'Consumer Registration Complete'
+                        : 'Worker Registration Complete'}
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      Your{' '}
+                      {summary.role === 'consumer'
+                        ? 'User (Consumer)'
+                        : 'Worker (Service Provider)'}{' '}
+                      account in <strong>{summary.registeredUser.city}</strong>{' '}
+                      was created at {summary.submittedAt}.
+                    </p>
+                    <div className="mt-2.5 inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs">
+                      <span className="text-slate-500 font-medium">
+                        User ID:
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {summary.registeredUser.id}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange('login')}
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-700 transition-all cursor-pointer"
+                  >
+                    Proceed to Log In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLoginSuccess(summary.registeredUser)}
+                    className="flex-1 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 hover:bg-blue-700 transition-all cursor-pointer"
+                  >
+                    Continue to App
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={handleSubmit}
+                noValidate
+                className="mt-6 space-y-4"
+              >
+                {mode === 'login' ? (
+                  <>
+                    <FieldWrapper
+                      id="login-identifier"
+                      label="Email / Phone"
+                      error={errors.identifier}
+                    >
+                      <input
+                        id="login-identifier"
+                        type="text"
+                        autoComplete="username"
+                        value={loginForm.identifier}
+                        placeholder="Registered email or 10-digit phone"
+                        aria-invalid={Boolean(errors.identifier)}
+                        aria-describedby={
+                          errors.identifier
+                            ? 'login-identifier-error'
+                            : undefined
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setLoginForm((prev) => ({
+                            ...prev,
+                            identifier: val,
+                          }));
+                          revalidateIfActive('identifier', val);
+                        }}
+                        onBlur={() =>
+                          handleBlur('identifier', loginForm.identifier)
+                        }
+                        className={getInputClasses(Boolean(errors.identifier))}
+                      />
+                    </FieldWrapper>
+
+                    <FieldWrapper
+                      id="login-password"
+                      label="Password"
+                      error={errors.password}
+                    >
+                      <PasswordInput
+                        id="login-password"
+                        value={loginForm.password}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
+                        hasError={Boolean(errors.password)}
+                        showPassword={showPassword}
+                        onToggleShow={() => setShowPassword((prev) => !prev)}
+                        onChange={handlePasswordChange}
+                        onBlur={() =>
+                          handleBlur('password', loginForm.password)
+                        }
+                      />
+                    </FieldWrapper>
+                  </>
+                ) : (
+                  <>
+                    <FieldWrapper
+                      id="register-name"
+                      label="Full Name"
+                      error={errors.name}
+                    >
+                      <input
+                        id="register-name"
+                        type="text"
+                        autoComplete="name"
+                        value={
+                          role === 'consumer'
+                            ? consumerForm.name
+                            : workerForm.name
+                        }
+                        placeholder="Enter your full name"
+                        aria-invalid={Boolean(errors.name)}
+                        aria-describedby={
+                          errors.name ? 'register-name-error' : undefined
+                        }
+                        onChange={(e) =>
+                          handleLettersFieldChange('name', e.target.value)
+                        }
+                        onBlur={() =>
+                          handleBlur(
+                            'name',
+                            role === 'consumer'
+                              ? consumerForm.name
+                              : workerForm.name
+                          )
+                        }
+                        className={getInputClasses(Boolean(errors.name))}
+                      />
+                    </FieldWrapper>
+
+                    <FieldWrapper
+                      id="register-phone"
+                      label="Phone No"
+                      error={errors.phone}
+                    >
+                      <input
+                        id="register-phone"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        autoComplete="tel-national"
+                        value={activePhone}
+                        placeholder="10-digit mobile number"
+                        aria-invalid={Boolean(errors.phone)}
+                        aria-describedby={
+                          errors.phone ? 'register-phone-error' : undefined
+                        }
+                        onChange={(e) => handlePhoneChange(e.target.value)}
+                        onBlur={() => handleBlur('phone', activePhone)}
+                        className={getInputClasses(Boolean(errors.phone))}
+                      />
+                    </FieldWrapper>
+
+                    <FieldWrapper
+                      id="register-email"
+                      label="Email"
+                      error={errors.email}
+                    >
+                      <input
+                        id="register-email"
+                        type="email"
+                        autoComplete="email"
+                        value={
+                          role === 'consumer'
+                            ? consumerForm.email
+                            : workerForm.email
+                        }
+                        placeholder="you@example.com"
+                        aria-invalid={Boolean(errors.email)}
+                        aria-describedby={
+                          errors.email ? 'register-email-error' : undefined
+                        }
+                        onChange={(e) => handleEmailChange(e.target.value)}
+                        onBlur={() =>
+                          handleBlur(
+                            'email',
+                            role === 'consumer'
+                              ? consumerForm.email
+                              : workerForm.email
+                          )
+                        }
+                        className={getInputClasses(Boolean(errors.email))}
+                      />
+                    </FieldWrapper>
+
+                    <FieldWrapper
+                      id="register-city"
+                      label={
+                        role === 'worker'
+                          ? 'Service City (India)'
+                          : 'City (India)'
+                      }
+                      error={errors.city}
+                    >
+                      <CitySelector
+                        id="register-city"
+                        value={activeCity}
+                        onChange={handleCityChange}
+                        variant="form"
+                        hasError={Boolean(errors.city)}
+                      />
+                    </FieldWrapper>
+
+                    {role === 'consumer' ? (
+                      <FieldWrapper
+                        id="register-address"
+                        label="Address"
+                        error={errors.address}
+                      >
+                        <textarea
+                          id="register-address"
+                          rows={2}
+                          autoComplete="street-address"
+                          value={consumerForm.address}
+                          placeholder="House / Flat No., Street, Area, Landmark"
+                          aria-invalid={Boolean(errors.address)}
+                          aria-describedby={
+                            errors.address ? 'register-address-error' : undefined
+                          }
+                          onChange={(e) => handleAddressChange(e.target.value)}
+                          onBlur={() =>
+                            handleBlur('address', consumerForm.address)
+                          }
+                          className={getInputClasses(Boolean(errors.address))}
+                        />
+                      </FieldWrapper>
+                    ) : (
+                      <>
+                        {/* Worker: Single Job / Service Category Offered */}
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between gap-2 text-sm font-medium text-slate-800">
+                            <span>
+                              Job / Service You Offer
+                              <span className="ml-0.5 text-red-500">*</span>
+                            </span>
+                            <span className="text-xs font-normal text-amber-700">
+                              Choose 1 only · Cannot be changed later
+                            </span>
+                          </div>
+                          <div
+                            role="radiogroup"
+                            aria-label="Job or service category"
+                            className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 p-2.5 bg-slate-50/50"
+                          >
+                            {activeCategories.map((cat) => {
+                              const selected =
+                                workerForm.serviceCategories[0] === cat.id;
+                              return (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  role="radio"
+                                  onClick={() =>
+                                    handleSelectWorkerCategory(cat.id)
+                                  }
+                                  aria-checked={selected}
+                                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                    selected
+                                      ? 'bg-blue-600 text-white shadow-2xs'
+                                      : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                                  }`}
+                                >
+                                  {cat.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {errors.serviceCategories ? (
+                            <p
+                              role="alert"
+                              className="mt-1.5 text-xs font-medium text-red-600"
+                            >
+                              {errors.serviceCategories}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <FieldWrapper
+                          id="register-service"
+                          label="Specialty Note"
+                          required={false}
+                          error={errors.serviceType}
+                        >
+                          <input
+                            id="register-service"
+                            type="text"
+                            value={workerForm.serviceType}
+                            placeholder="Optional detail (letters and spaces only)"
+                            aria-invalid={Boolean(errors.serviceType)}
+                            aria-describedby={
+                              errors.serviceType
+                                ? 'register-service-error'
+                                : undefined
+                            }
+                            onChange={(e) =>
+                              handleLettersFieldChange(
+                                'serviceType',
+                                e.target.value
+                              )
+                            }
+                            onBlur={() =>
+                              handleBlur('serviceType', workerForm.serviceType)
+                            }
+                            className={getInputClasses(
+                              Boolean(errors.serviceType)
+                            )}
+                          />
+                        </FieldWrapper>
+
+                        <FieldWrapper
+                          id="register-aadhaar"
+                          label="Aadhaar No"
+                          error={errors.aadhaar}
+                        >
+                          <input
+                            id="register-aadhaar"
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={14}
+                            value={workerForm.aadhaar}
+                            placeholder="12-digit Aadhaar number"
+                            aria-invalid={Boolean(errors.aadhaar)}
+                            aria-describedby={
+                              errors.aadhaar
+                                ? 'register-aadhaar-error'
+                                : undefined
+                            }
+                            onChange={(e) => handleAadhaarChange(e.target.value)}
+                            onBlur={() =>
+                              handleBlur('aadhaar', workerForm.aadhaar)
+                            }
+                            className={`${getInputClasses(
+                              Boolean(errors.aadhaar)
+                            )} tracking-wider font-mono`}
+                          />
+                        </FieldWrapper>
+                      </>
+                    )}
+
+                    <FieldWrapper
+                      id="register-password"
+                      label="Password"
+                      error={errors.password}
+                    >
+                      <PasswordInput
+                        id="register-password"
+                        value={activePassword}
+                        placeholder="Combine letters and numbers"
+                        autoComplete="new-password"
+                        hasError={Boolean(errors.password)}
+                        showPassword={showPassword}
+                        onToggleShow={() => setShowPassword((prev) => !prev)}
+                        onChange={handlePasswordChange}
+                        onBlur={() => handleBlur('password', activePassword)}
+                      />
+                    </FieldWrapper>
+                  </>
+                )}
+
+                <button
+                  type="submit"
+                  className="mt-2 w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-600/25 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-all cursor-pointer"
+                >
+                  {mode === 'register'
+                    ? role === 'consumer'
+                      ? 'Create Consumer Account'
+                      : 'Create Worker Account'
+                    : `Log In as ${role === 'consumer' ? 'User' : 'Worker'}`}
+                </button>
+
+                <p className="pt-2 text-center text-sm text-slate-600">
+                  {mode === 'login' ? (
+                    <>
+                      Don&apos;t have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => handleModeChange('register')}
+                        className="font-semibold text-blue-600 hover:text-blue-700 hover:underline underline-offset-4 cursor-pointer"
+                      >
+                        Register now
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => handleModeChange('login')}
+                        className="font-semibold text-blue-600 hover:text-blue-700 hover:underline underline-offset-4 cursor-pointer"
+                      >
+                        Log in instead
+                      </button>
+                    </>
+                  )}
+                </p>
+              </form>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
