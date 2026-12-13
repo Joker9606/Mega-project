@@ -30,6 +30,16 @@ import {
   type RegisterWorkerValues,
   type UserRole,
 } from '../utils/authValidation';
+import { logAppEvent } from '../firebase/config';
+import {
+  loginWithFirebaseAuth,
+  registerWithFirebaseAuth,
+  signOutFirebase,
+} from '../firebase/authService';
+import {
+  findAccountInFirestore,
+  saveAccountToFirestore,
+} from '../firebase/firestoreService';
 import {
   generateNextUserId,
   type StoredAccount,
@@ -51,7 +61,8 @@ interface AuthPageProps {
   accounts: StoredAccount[];
   categories?: ServiceCategory[];
   requireWorkerApproval?: boolean;
-  onRegisterAccount: (account: StoredAccount) => void;
+  onRegisterAccount: (account: StoredAccount) => Promise<void> | void;
+  onLinkFirebaseUid?: (accountId: string, firebaseUid: string) => void;
   onBackHome: () => void;
   onLoginSuccess: (user: AuthenticatedUser) => void;
 }
@@ -239,6 +250,7 @@ export function AuthPage({
   categories,
   requireWorkerApproval = false,
   onRegisterAccount,
+  onLinkFirebaseUid,
   onBackHome,
   onLoginSuccess,
 }: AuthPageProps) {
@@ -262,6 +274,7 @@ export function AuthPage({
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [summary, setSummary] = useState<SubmissionSummary | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const resetValidationState = () => {
     setErrors({});
@@ -273,6 +286,9 @@ export function AuthPage({
 
   const handleModeChange = (nextMode: AuthMode) => {
     if (nextMode === mode) return;
+    if (summary && nextMode === 'login') {
+      void signOutFirebase();
+    }
     if (nextMode === 'login') {
       const registeredIdentifier =
         role === 'consumer' ? consumerForm.email : workerForm.email;
@@ -452,8 +468,75 @@ export function AuthPage({
     revalidateIfActive('password', value);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const checkDuplicateAccount = async (
+    emailLower: string,
+    phoneTrim: string
+  ): Promise<boolean> => {
+    const localDuplicate = accounts.find(
+      (acc) =>
+        acc.email.toLowerCase() === emailLower || acc.phone === phoneTrim
+    );
+    if (localDuplicate) return true;
+
+    try {
+      const [byEmail, byPhone] = await Promise.all([
+        findAccountInFirestore({ email: emailLower }),
+        findAccountInFirestore({ phone: phoneTrim }),
+      ]);
+      return Boolean(byEmail || byPhone);
+    } catch {
+      return false;
+    }
+  };
+
+  const completeRegistration = async (
+    accountDraft: Omit<StoredAccount, 'firebaseUid' | 'password'>,
+    rawPassword: string
+  ) => {
+    const authRes = await registerWithFirebaseAuth(
+      accountDraft.email,
+      rawPassword,
+      accountDraft.name
+    );
+    if (!authRes.ok || !authRes.uid) {
+      setAuthError(
+        authRes.error ?? 'Could not create your account. Please try again.'
+      );
+      return;
+    }
+
+    const finalAccount: StoredAccount = {
+      ...accountDraft,
+      firebaseUid: authRes.uid,
+      password: '',
+    };
+
+    await onRegisterAccount(finalAccount);
+    logAppEvent('sign_up', {
+      role: finalAccount.role,
+      city: finalAccount.city,
+    });
+
+    setSummary({
+      mode: 'register',
+      role: finalAccount.role,
+      submittedAt: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      registeredUser: {
+        id: finalAccount.id,
+        identifier: finalAccount.email,
+        role: finalAccount.role,
+        name: finalAccount.name,
+        city: finalAccount.city,
+      },
+    });
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setHasAttemptedSubmit(true);
     setAuthError(null);
 
@@ -473,6 +556,7 @@ export function AuthPage({
       if (
         verifyPlatformAdminAccess(loginForm.identifier, loginForm.password)
       ) {
+        logAppEvent('login', { method: 'admin' });
         onLoginSuccess({
           id: 'ADMIN-00001',
           identifier: loginForm.identifier.trim().toLowerCase(),
@@ -483,50 +567,137 @@ export function AuthPage({
         return;
       }
 
-      const normalizedId = loginForm.identifier.trim().toLowerCase();
-      const matched = accounts.find(
-        (acc) =>
-          acc.email.toLowerCase() === normalizedId ||
-          acc.phone === normalizedId
-      );
+      const rawIdentifier = loginForm.identifier.trim();
+      const normalizedId = rawIdentifier.toLowerCase();
+      const isEmailLogin = rawIdentifier.includes('@');
 
-      if (!matched) {
-        setAuthError(
-          'No registered account found for this email or phone number. Please register first.'
+      setIsSubmitting(true);
+      try {
+        let matched = accounts.find(
+          (acc) =>
+            acc.email.toLowerCase() === normalizedId ||
+            acc.phone === rawIdentifier
         );
-        return;
-      }
 
-      if (matched.role !== role) {
-        setAuthError(
-          `This account is registered as a ${
-            matched.role === 'consumer' ? 'User (Consumer)' : 'Worker'
-          }. Switch the role selector above to log in.`
+        if (!matched) {
+          matched =
+            (await findAccountInFirestore(
+              isEmailLogin ? { email: normalizedId } : { phone: rawIdentifier }
+            ).catch(() => null)) ?? undefined;
+        }
+
+        if (!matched && !isEmailLogin) {
+          setAuthError(
+            'No registered account found for this email or phone number. Please register first.'
+          );
+          return;
+        }
+
+        const emailToAuthenticate = matched ? matched.email : rawIdentifier;
+        let authRes = await loginWithFirebaseAuth(
+          emailToAuthenticate,
+          loginForm.password
         );
-        return;
-      }
 
-      if (matched.password !== loginForm.password) {
-        setAuthError('Incorrect password. Please check and try again.');
-        return;
-      }
+        // Seamless migration for pre-Firebase local accounts
+        if (
+          !authRes.ok &&
+          matched &&
+          !matched.firebaseUid &&
+          matched.password &&
+          matched.password === loginForm.password
+        ) {
+          const migrated = await registerWithFirebaseAuth(
+            matched.email,
+            loginForm.password,
+            matched.name
+          );
+          if (migrated.ok && migrated.uid) {
+            authRes = migrated;
+            const updatedAcc: StoredAccount = {
+              ...matched,
+              firebaseUid: migrated.uid,
+            };
+            matched = updatedAcc;
+            await saveAccountToFirestore(updatedAcc).catch(() => undefined);
+            onLinkFirebaseUid?.(matched.id, migrated.uid);
+          }
+        }
 
-      if (matched.isBlocked) {
-        setAuthError(
-          matched.blockedReason
-            ? `Your account has been suspended: ${matched.blockedReason}`
-            : 'Your account has been suspended by platform administration. Please contact support.'
-        );
-        return;
-      }
+        if (!authRes.ok) {
+          if (!matched) {
+            setAuthError(
+              'No registered account found for this email or phone number. Please register first.'
+            );
+          } else {
+            setAuthError(
+              authRes.error ?? 'Incorrect password. Please check and try again.'
+            );
+          }
+          return;
+        }
 
-      onLoginSuccess({
-        id: matched.id,
-        identifier: matched.email || matched.phone,
-        role: matched.role,
-        name: matched.name,
-        city: matched.city,
-      });
+        if (!matched && authRes.uid) {
+          matched =
+            (await findAccountInFirestore({
+              uid: authRes.uid,
+              email: emailToAuthenticate,
+            }).catch(() => null)) ?? undefined;
+        }
+
+        if (!matched) {
+          await signOutFirebase();
+          setAuthError(
+            'No registered account found for this email or phone number. Please register first.'
+          );
+          return;
+        }
+
+        if (matched.role !== role) {
+          await signOutFirebase();
+          setAuthError(
+            `This account is registered as a ${
+              matched.role === 'consumer' ? 'User (Consumer)' : 'Worker'
+            }. Switch the role selector above to log in.`
+          );
+          return;
+        }
+
+        if (matched.isBlocked) {
+          await signOutFirebase();
+          setAuthError(
+            matched.blockedReason
+              ? `Your account has been suspended: ${matched.blockedReason}`
+              : 'Your account has been suspended by platform administration. Please contact support.'
+          );
+          return;
+        }
+
+        if (authRes.uid && matched.firebaseUid !== authRes.uid) {
+          const linkedAccount: StoredAccount = {
+            ...matched,
+            firebaseUid: authRes.uid,
+          };
+          matched = linkedAccount;
+          await saveAccountToFirestore(linkedAccount).catch(() => undefined);
+          onLinkFirebaseUid?.(matched.id, authRes.uid);
+        }
+
+        logAppEvent('login', {
+          role: matched.role,
+          city: matched.city,
+        });
+
+        onLoginSuccess({
+          id: matched.id,
+          identifier: matched.email || matched.phone,
+          role: matched.role,
+          name: matched.name,
+          city: matched.city,
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -563,55 +734,42 @@ export function AuthPage({
         setAuthError('This email address is unavailable. Please use another.');
         return;
       }
-      const duplicate = accounts.find(
-        (acc) =>
-          acc.email.toLowerCase() === emailLower || acc.phone === phoneTrim
-      );
-      if (duplicate) {
-        setAuthError(
-          'An account with this email or phone number already exists. Please log in instead.'
-        );
-        return;
-      }
 
-      const trimmedAddress = consumerForm.address.trim();
-      const newAccount: StoredAccount = {
-        id: generateNextUserId(accounts, 'consumer'),
-        role: 'consumer',
-        name: consumerForm.name.trim(),
-        phone: phoneTrim,
-        email: consumerForm.email.trim(),
-        city: consumerForm.city,
-        address: trimmedAddress,
-        savedAddresses: [
+      setIsSubmitting(true);
+      try {
+        if (await checkDuplicateAccount(emailLower, phoneTrim)) {
+          setAuthError(
+            'An account with this email or phone number already exists. Please log in instead.'
+          );
+          return;
+        }
+
+        const trimmedAddress = consumerForm.address.trim();
+        await completeRegistration(
           {
-            id: `ADDR-${Date.now().toString(36).toUpperCase()}`,
-            label: 'Home',
-            addressLine: trimmedAddress,
+            id: generateNextUserId(accounts, 'consumer'),
+            role: 'consumer',
+            name: consumerForm.name.trim(),
+            phone: phoneTrim,
+            email: consumerForm.email.trim(),
             city: consumerForm.city,
-            isDefault: true,
+            address: trimmedAddress,
+            savedAddresses: [
+              {
+                id: `ADDR-${Date.now().toString(36).toUpperCase()}`,
+                label: 'Home',
+                addressLine: trimmedAddress,
+                city: consumerForm.city,
+                isDefault: true,
+              },
+            ],
+            createdAt: new Date().toISOString(),
           },
-        ],
-        password: consumerForm.password,
-        createdAt: new Date().toISOString(),
-      };
-
-      onRegisterAccount(newAccount);
-      setSummary({
-        mode: 'register',
-        role: 'consumer',
-        submittedAt: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        registeredUser: {
-          id: newAccount.id,
-          identifier: newAccount.email,
-          role: 'consumer',
-          name: newAccount.name,
-          city: newAccount.city,
-        },
-      });
+          consumerForm.password
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -654,51 +812,38 @@ export function AuthPage({
       setAuthError('This email address is unavailable. Please use another.');
       return;
     }
-    const duplicate = accounts.find(
-      (acc) =>
-        acc.email.toLowerCase() === emailLower || acc.phone === phoneTrim
-    );
-    if (duplicate) {
-      setAuthError(
-        'An account with this email or phone number already exists. Please log in instead.'
+
+    setIsSubmitting(true);
+    try {
+      if (await checkDuplicateAccount(emailLower, phoneTrim)) {
+        setAuthError(
+          'An account with this email or phone number already exists. Please log in instead.'
+        );
+        return;
+      }
+
+      const aadhaarDigits = workerForm.aadhaar.replace(/\D/g, '');
+      await completeRegistration(
+        {
+          id: generateNextUserId(accounts, 'worker'),
+          role: 'worker',
+          name: workerForm.name.trim(),
+          phone: phoneTrim,
+          email: workerForm.email.trim(),
+          city: workerForm.city,
+          serviceCategoryIds: workerForm.serviceCategories.slice(0, 1),
+          serviceDetails: workerForm.serviceType.trim(),
+          aadhaarLast4: aadhaarDigits.slice(-4),
+          isAvailable: true,
+          workerApprovalStatus: requireWorkerApproval ? 'Pending' : 'Approved',
+          isVerifiedByAdmin: false,
+          createdAt: new Date().toISOString(),
+        },
+        workerForm.password
       );
-      return;
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const aadhaarDigits = workerForm.aadhaar.replace(/\D/g, '');
-    const newWorkerAccount: StoredAccount = {
-      id: generateNextUserId(accounts, 'worker'),
-      role: 'worker',
-      name: workerForm.name.trim(),
-      phone: phoneTrim,
-      email: workerForm.email.trim(),
-      city: workerForm.city,
-      serviceCategoryIds: workerForm.serviceCategories.slice(0, 1),
-      serviceDetails: workerForm.serviceType.trim(),
-      aadhaarLast4: aadhaarDigits.slice(-4),
-      password: workerForm.password,
-      isAvailable: true,
-      workerApprovalStatus: requireWorkerApproval ? 'Pending' : 'Approved',
-      isVerifiedByAdmin: false,
-      createdAt: new Date().toISOString(),
-    };
-
-    onRegisterAccount(newWorkerAccount);
-    setSummary({
-      mode: 'register',
-      role: 'worker',
-      submittedAt: new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      registeredUser: {
-        id: newWorkerAccount.id,
-        identifier: newWorkerAccount.email,
-        role: 'worker',
-        name: newWorkerAccount.name,
-        city: newWorkerAccount.city,
-      },
-    });
   };
 
   const activePassword =
@@ -729,12 +874,20 @@ export function AuthPage({
       <header className="relative z-10 w-full border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
         <div className="mx-auto max-w-6xl xl:max-w-7xl px-3.5 xs:px-4 sm:px-6 lg:px-8 py-3 sm:py-3.5 lg:py-4 flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <BrandLogo onClick={onBackHome} />
+            <BrandLogo
+              onClick={() => {
+                if (summary) void signOutFirebase();
+                onBackHome();
+              }}
+            />
           </div>
 
           <button
             type="button"
-            onClick={onBackHome}
+            onClick={() => {
+              if (summary) void signOutFirebase();
+              onBackHome();
+            }}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-medium text-slate-700 shadow-2xs hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-700 transition-all cursor-pointer"
           >
             <span aria-hidden="true">←</span>
@@ -1304,13 +1457,18 @@ export function AuthPage({
 
                 <button
                   type="submit"
-                  className="mt-2 w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-600/25 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-all cursor-pointer"
+                  disabled={isSubmitting}
+                  className="mt-2 w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-600/25 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {mode === 'register'
-                    ? role === 'consumer'
-                      ? 'Create Consumer Account'
-                      : 'Create Worker Account'
-                    : `Log In as ${role === 'consumer' ? 'User' : 'Worker'}`}
+                  {isSubmitting
+                    ? mode === 'register'
+                      ? 'Creating Account...'
+                      : 'Signing In...'
+                    : mode === 'register'
+                      ? role === 'consumer'
+                        ? 'Create Consumer Account'
+                        : 'Create Worker Account'
+                      : `Log In as ${role === 'consumer' ? 'User' : 'Worker'}`}
                 </button>
 
                 <p className="pt-2 text-center text-sm text-slate-600">

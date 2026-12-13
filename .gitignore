@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 *.tsbuildinfo
+.env
+!.env.example
+.vercel
 
 # Editor directories and files
 .vscode/*

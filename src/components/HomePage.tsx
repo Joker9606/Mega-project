@@ -100,7 +100,7 @@ interface HomePageProps {
     accountId: string,
     currentPassword: string,
     newPassword: string
-  ) => ActionResult;
+  ) => Promise<ActionResult> | ActionResult;
   onLogout: () => void;
   onOpenInfoDialog: (dialog: InfoDialogKind) => void;
 }

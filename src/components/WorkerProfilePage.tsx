@@ -81,7 +81,7 @@ interface WorkerProfilePageProps {
     accountId: string,
     currentPassword: string,
     newPassword: string
-  ) => ActionResult;
+  ) => Promise<ActionResult> | ActionResult;
   onReplyToReview?: (reviewId: string, replyText: string) => boolean;
 }
 
@@ -849,7 +849,7 @@ export function WorkerProfilePage({
   // -------------------------------------------------------------------------
   // 5. Password Handler
   // -------------------------------------------------------------------------
-  const handlePasswordSubmit = (e: FormEvent) => {
+  const handlePasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setBanner(null);
 
@@ -873,7 +873,7 @@ export function WorkerProfilePage({
     setPasswordErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const result = onChangePassword(account.id, currentPassword, newPassword);
+    const result = await onChangePassword(account.id, currentPassword, newPassword);
     if (!result.ok) {
       if (result.error?.toLowerCase().includes('current password')) {
         setPasswordErrors({ current: result.error });

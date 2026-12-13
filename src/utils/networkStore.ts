@@ -40,6 +40,7 @@ export const DEFAULT_AVAILABLE_SLOT_IDS = [
 
 export interface StoredAccount {
   id: string;
+  firebaseUid?: string;
   role: UserRole;
   name: string;
   phone: string;

@@ -145,7 +145,7 @@ interface WorkerDashboardPageProps {
     accountId: string,
     currentPassword: string,
     newPassword: string
-  ) => ActionResult;
+  ) => Promise<ActionResult> | ActionResult;
   onLogout: () => void;
   onOpenInfoDialog: (dialog: 'about' | 'privacy' | 'terms' | 'faq') => void;
 }

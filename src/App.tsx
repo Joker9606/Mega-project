@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDashboardPage } from './components/admin/AdminDashboardPage';
 import { AuthPage, type AuthenticatedUser } from './components/AuthPage';
 import { BrandLogo } from './components/BrandLogo';
@@ -6,6 +6,28 @@ import { HomePage, type InfoDialogKind } from './components/HomePage';
 import { WorkerDashboardPage } from './components/WorkerDashboardPage';
 import { SITE_CONFIG } from './config/site';
 import type { HomeServiceItem, ServiceCategory } from './data/servicesData';
+import { analyticsPromise, auth, logAppEvent } from './firebase/config';
+import {
+  signOutFirebase,
+  subscribeToFirebaseAuth,
+  updateFirebasePassword,
+} from './firebase/authService';
+import {
+  deleteAccountFromFirestore,
+  deleteBookingFromFirestore,
+  deleteReviewFromFirestore,
+  findAccountInFirestore,
+  saveAccountToFirestore,
+  saveBookingToFirestore,
+  saveCommissionConfigToFirestore,
+  saveOffersToFirestore,
+  savePlatformCategoriesToFirestore,
+  savePlatformServicesToFirestore,
+  savePlatformSettingsToFirestore,
+  saveReviewToFirestore,
+  saveSupportTicketToFirestore,
+  subscribeToFirestoreData,
+} from './firebase/firestoreService';
 import {
   CATEGORIES_KEY,
   COMMISSION_KEY,
@@ -71,6 +93,12 @@ import {
 
 type ActiveDialog = null | 'role-select' | InfoDialogKind;
 
+function reportFirestoreError(scope: string, error: unknown): void {
+  if (import.meta.env.DEV) {
+    console.warn(`[Firestore:${scope}]`, error);
+  }
+}
+
 const FOOTER_DIALOG_CONTENT: Record<
   InfoDialogKind,
   { title: string; body: string }
@@ -81,7 +109,7 @@ const FOOTER_DIALOG_CONTENT: Record<
   },
   privacy: {
     title: 'Privacy Policy',
-    body: 'Account details, booking requests, and support tickets are stored locally in your browser session for the features you submit. Sensitive identity digits are never displayed in public worker listings.',
+    body: 'Account details, booking requests, and support tickets are synced with Firebase Authentication and Cloud Firestore (with local browser caching) for the features you submit. Sensitive identity digits are never displayed in public worker listings.',
   },
   terms: {
     title: 'Terms & Conditions',
@@ -126,8 +154,169 @@ export default function App() {
     role: UserRole;
   } | null>(null);
 
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  const bookingsRef = useRef(bookings);
+  bookingsRef.current = bookings;
+  const reviewsRef = useRef(reviews);
+  reviewsRef.current = reviews;
+  const supportTicketsRef = useRef(supportTickets);
+  supportTicketsRef.current = supportTickets;
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const authViewRef = useRef(authView);
+  authViewRef.current = authView;
+
+  const commitAccounts = (next: StoredAccount[]) => {
+    accountsRef.current = next;
+    setAccounts(next);
+    saveAccounts(next);
+  };
+
+  const commitBookings = (next: BookingRecord[]) => {
+    bookingsRef.current = next;
+    setBookings(next);
+    saveBookings(next);
+  };
+
+  const commitReviews = (next: ReviewRecord[]) => {
+    reviewsRef.current = next;
+    setReviews(next);
+    saveReviews(next);
+  };
+
+  const commitSupportTickets = (next: SupportTicketRecord[]) => {
+    supportTicketsRef.current = next;
+    setSupportTickets(next);
+    saveSupportTickets(next);
+  };
+
   const workers = useMemo(() => toWorkerProfiles(accounts), [accounts]);
   const customers = useMemo(() => toCustomerSummaries(accounts), [accounts]);
+
+  // Initialize Firebase Analytics, Cloud Firestore real-time listeners, and Firebase Auth session sync
+  useEffect(() => {
+    void analyticsPromise.then((instance) => {
+      if (instance) {
+        logAppEvent('app_open');
+      }
+    });
+
+    const unsubFirestore = subscribeToFirestoreData({
+      onAccounts: (next) => {
+        commitAccounts(next);
+      },
+      onBookings: (next) => {
+        commitBookings(next);
+      },
+      onReviews: (next) => {
+        commitReviews(next);
+      },
+      onSupportTickets: (next) => {
+        commitSupportTickets(next);
+      },
+      onCategories: (next) => {
+        setCategories(next);
+        saveCategories(next);
+      },
+      onServices: (next) => {
+        setServices(next);
+        saveServices(next);
+      },
+      onCommissionConfig: (next) => {
+        setCommissionConfig(next);
+        saveCommissionConfig(next);
+      },
+      onOffers: (next) => {
+        setOffers(next);
+        saveOffers(next);
+      },
+      onPlatformSettings: (next) => {
+        setPlatformSettings(next);
+        savePlatformSettings(next);
+      },
+      onError: reportFirestoreError,
+    });
+
+    const unsubAuth = subscribeToFirebaseAuth((fbUser) => {
+      if (!fbUser) return;
+      if (authViewRef.current || currentUserRef.current) return;
+
+      const emailLower = fbUser.email?.trim().toLowerCase();
+      const localMatch = accountsRef.current.find(
+        (acc) =>
+          acc.firebaseUid === fbUser.uid ||
+          (emailLower ? acc.email.toLowerCase() === emailLower : false)
+      );
+
+      if (localMatch) {
+        if (!localMatch.isBlocked) {
+          setCurrentUser({
+            id: localMatch.id,
+            identifier: localMatch.email || localMatch.phone,
+            role: localMatch.role,
+            name: localMatch.name,
+            city: localMatch.city,
+          });
+        } else {
+          void signOutFirebase();
+        }
+        return;
+      }
+
+      void findAccountInFirestore({
+        uid: fbUser.uid,
+        email: emailLower,
+      })
+        .then((remoteMatch) => {
+          if (!remoteMatch) return;
+          if (authViewRef.current || currentUserRef.current) return;
+          if (remoteMatch.isBlocked) {
+            void signOutFirebase();
+            return;
+          }
+          setCurrentUser({
+            id: remoteMatch.id,
+            identifier: remoteMatch.email || remoteMatch.phone,
+            role: remoteMatch.role,
+            name: remoteMatch.name,
+            city: remoteMatch.city,
+          });
+        })
+        .catch(() => undefined);
+    });
+
+    return () => {
+      unsubFirestore();
+      unsubAuth();
+    };
+  }, []);
+
+  // Keep signed-in user info aligned if account changes or gets blocked remotely
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'admin') return;
+    const matched = accounts.find((acc) => acc.id === currentUser.id);
+    if (!matched) return;
+    if (matched.isBlocked) {
+      void signOutFirebase();
+      setCurrentUser(null);
+      return;
+    }
+    const nextIdentifier = matched.email || matched.phone;
+    if (
+      matched.name !== currentUser.name ||
+      matched.city !== currentUser.city ||
+      nextIdentifier !== currentUser.identifier
+    ) {
+      setCurrentUser({
+        id: matched.id,
+        identifier: nextIdentifier,
+        role: matched.role,
+        name: matched.name,
+        city: matched.city,
+      });
+    }
+  }, [accounts, currentUser]);
 
   // Keep accounts, bookings, reviews, tickets, and admin config synchronized across tabs
   useEffect(() => {
@@ -185,12 +374,19 @@ export default function App() {
     setActiveDialog(null);
   };
 
-  const handleRegisterAccount = (newAccount: StoredAccount) => {
-    setAccounts((prev) => {
-      const next = [...prev, newAccount];
-      saveAccounts(next);
-      return next;
-    });
+  const handleRegisterAccount = async (newAccount: StoredAccount) => {
+    const next = [...accountsRef.current, newAccount];
+    commitAccounts(next);
+    await saveAccountToFirestore(newAccount).catch((err) =>
+      reportFirestoreError('accounts:create', err)
+    );
+  };
+
+  const handleLinkFirebaseUid = (accountId: string, firebaseUid: string) => {
+    const next = accountsRef.current.map((acc) =>
+      acc.id === accountId ? { ...acc, firebaseUid } : acc
+    );
+    commitAccounts(next);
   };
 
   const handleUpdateWorkerProfile = (
@@ -199,29 +395,33 @@ export default function App() {
       Pick<WorkerProfile, 'city' | 'serviceCategoryIds' | 'isAvailable'>
     >
   ) => {
-    setAccounts((prev) => {
-      const next = prev.map((acc) => {
-        if (acc.id !== workerId) return acc;
-        const hasLockedJob = (acc.serviceCategoryIds?.length ?? 0) > 0;
-        const canSetInitialJob =
-          !hasLockedJob &&
-          updates.serviceCategoryIds !== undefined &&
-          updates.serviceCategoryIds.length > 0;
-        return {
-          ...acc,
-          ...(updates.city !== undefined ? { city: updates.city } : {}),
-          ...(canSetInitialJob
-            ? { serviceCategoryIds: updates.serviceCategoryIds!.slice(0, 1) }
-            : {}),
-          ...(updates.isAvailable !== undefined
-            ? { isAvailable: updates.isAvailable }
-            : {}),
-          updatedAt: new Date().toISOString(),
-        };
-      });
-      saveAccounts(next);
-      return next;
+    let updatedAccount: StoredAccount | null = null;
+    const next = accountsRef.current.map((acc) => {
+      if (acc.id !== workerId) return acc;
+      const hasLockedJob = (acc.serviceCategoryIds?.length ?? 0) > 0;
+      const canSetInitialJob =
+        !hasLockedJob &&
+        updates.serviceCategoryIds !== undefined &&
+        updates.serviceCategoryIds.length > 0;
+      updatedAccount = {
+        ...acc,
+        ...(updates.city !== undefined ? { city: updates.city } : {}),
+        ...(canSetInitialJob
+          ? { serviceCategoryIds: updates.serviceCategoryIds!.slice(0, 1) }
+          : {}),
+        ...(updates.isAvailable !== undefined
+          ? { isAvailable: updates.isAvailable }
+          : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      return updatedAccount;
     });
+    commitAccounts(next);
+    if (updatedAccount) {
+      void saveAccountToFirestore(updatedAccount).catch((err) =>
+        reportFirestoreError('accounts:updateWorkerProfile', err)
+      );
+    }
 
     if (updates.city && currentUser?.id === workerId) {
       setCurrentUser((prev) =>
@@ -230,75 +430,179 @@ export default function App() {
     }
   };
 
+  const updateAccountById = (
+    accountId: string,
+    updater: (acc: StoredAccount) => StoredAccount,
+    errorScope: string
+  ): StoredAccount | null => {
+    let updated: StoredAccount | null = null;
+    const next = accountsRef.current.map((acc) => {
+      if (acc.id !== accountId) return acc;
+      updated = updater(acc);
+      return updated;
+    });
+    if (!updated) return null;
+    commitAccounts(next);
+    void saveAccountToFirestore(updated).catch((err) =>
+      reportFirestoreError(errorScope, err)
+    );
+    return updated;
+  };
+
+  const updateBookingById = (
+    bookingId: string,
+    updater: (bk: BookingRecord) => BookingRecord,
+    errorScope: string
+  ): BookingRecord | null => {
+    let updated: BookingRecord | null = null;
+    const next = bookingsRef.current.map((bk) => {
+      if (bk.id !== bookingId) return bk;
+      updated = updater(bk);
+      return updated;
+    });
+    if (!updated) return null;
+    commitBookings(next);
+    void saveBookingToFirestore(updated).catch((err) =>
+      reportFirestoreError(errorScope, err)
+    );
+    return updated;
+  };
+
+  const updateReviewById = (
+    reviewId: string,
+    updater: (rev: ReviewRecord) => ReviewRecord,
+    errorScope: string
+  ): ReviewRecord | null => {
+    let updated: ReviewRecord | null = null;
+    const next = reviewsRef.current.map((rev) => {
+      if (rev.id !== reviewId) return rev;
+      updated = updater(rev);
+      return updated;
+    });
+    if (!updated) return null;
+    commitReviews(next);
+    void saveReviewToFirestore(updated).catch((err) =>
+      reportFirestoreError(errorScope, err)
+    );
+    return updated;
+  };
+
+  const updateSupportTicketById = (
+    ticketId: string,
+    updater: (ticket: SupportTicketRecord) => SupportTicketRecord,
+    errorScope: string
+  ): SupportTicketRecord | null => {
+    let updated: SupportTicketRecord | null = null;
+    const next = supportTicketsRef.current.map((ticket) => {
+      if (ticket.id !== ticketId) return ticket;
+      updated = updater(ticket);
+      return updated;
+    });
+    if (!updated) return null;
+    commitSupportTickets(next);
+    void saveSupportTicketToFirestore(updated).catch((err) =>
+      reportFirestoreError(errorScope, err)
+    );
+    return updated;
+  };
+
   const syncAccountNameAcrossRecords = (
     target: StoredAccount,
     nextName: string
   ) => {
     if (nextName === target.name) return;
     const oldIdentifier = target.email || target.phone;
-    setBookings((prev) => {
-      const next = prev.map((bk) => {
-        if (target.role === 'worker' && bk.workerId === target.id) {
-          return { ...bk, workerName: nextName };
-        }
-        if (
-          target.role === 'consumer' &&
-          bk.customerIdentifier === oldIdentifier
-        ) {
-          return { ...bk, customerName: nextName };
-        }
-        return bk;
-      });
-      saveBookings(next);
-      return next;
-    });
 
-    setReviews((prev) => {
-      const next = prev.map((rev) => {
-        if (target.role === 'worker' && rev.workerId === target.id) {
-          return { ...rev, workerName: nextName };
-        }
-        if (
-          target.role === 'consumer' &&
-          rev.customerIdentifier === oldIdentifier
-        ) {
-          return { ...rev, customerName: nextName };
-        }
-        return rev;
-      });
-      saveReviews(next);
-      return next;
+    const changedBookings: BookingRecord[] = [];
+    const nextBookings = bookingsRef.current.map((bk) => {
+      if (target.role === 'worker' && bk.workerId === target.id) {
+        const updated = { ...bk, workerName: nextName };
+        changedBookings.push(updated);
+        return updated;
+      }
+      if (
+        target.role === 'consumer' &&
+        bk.customerIdentifier === oldIdentifier
+      ) {
+        const updated = { ...bk, customerName: nextName };
+        changedBookings.push(updated);
+        return updated;
+      }
+      return bk;
     });
+    if (changedBookings.length > 0) {
+      commitBookings(nextBookings);
+      for (const bk of changedBookings) {
+        void saveBookingToFirestore(bk).catch((err) =>
+          reportFirestoreError('bookings:syncName', err)
+        );
+      }
+    }
 
-    setSupportTickets((prev) => {
-      const next = prev.map((ticket) => {
-        if (ticket.userId === target.id) {
-          return { ...ticket, userName: nextName };
-        }
-        if (
-          target.role === 'worker' &&
-          ticket.reportedWorkerId === target.id
-        ) {
-          return { ...ticket, reportedWorkerName: nextName };
-        }
-        return ticket;
-      });
-      saveSupportTickets(next);
-      return next;
+    const changedReviews: ReviewRecord[] = [];
+    const nextReviews = reviewsRef.current.map((rev) => {
+      if (target.role === 'worker' && rev.workerId === target.id) {
+        const updated = { ...rev, workerName: nextName };
+        changedReviews.push(updated);
+        return updated;
+      }
+      if (
+        target.role === 'consumer' &&
+        rev.customerIdentifier === oldIdentifier
+      ) {
+        const updated = { ...rev, customerName: nextName };
+        changedReviews.push(updated);
+        return updated;
+      }
+      return rev;
     });
+    if (changedReviews.length > 0) {
+      commitReviews(nextReviews);
+      for (const rev of changedReviews) {
+        void saveReviewToFirestore(rev).catch((err) =>
+          reportFirestoreError('reviews:syncName', err)
+        );
+      }
+    }
+
+    const changedTickets: SupportTicketRecord[] = [];
+    const nextTickets = supportTicketsRef.current.map((ticket) => {
+      if (ticket.userId === target.id) {
+        const updated = { ...ticket, userName: nextName };
+        changedTickets.push(updated);
+        return updated;
+      }
+      if (
+        target.role === 'worker' &&
+        ticket.reportedWorkerId === target.id
+      ) {
+        const updated = { ...ticket, reportedWorkerName: nextName };
+        changedTickets.push(updated);
+        return updated;
+      }
+      return ticket;
+    });
+    if (changedTickets.length > 0) {
+      commitSupportTickets(nextTickets);
+      for (const ticket of changedTickets) {
+        void saveSupportTicketToFirestore(ticket).catch((err) =>
+          reportFirestoreError('tickets:syncName', err)
+        );
+      }
+    }
   };
 
   const handleUpdatePersonalDetails = (
     accountId: string,
     updates: PersonalDetailsUpdate
   ) => {
-    const target = accounts.find((acc) => acc.id === accountId);
+    const target = accountsRef.current.find((acc) => acc.id === accountId);
     if (!target) return;
 
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) => {
-        if (acc.id !== accountId) return acc;
+    updateAccountById(
+      accountId,
+      (acc) => {
         const hasLockedJob = (acc.serviceCategoryIds?.length ?? 0) > 0;
         const canSetInitialJob =
           !hasLockedJob &&
@@ -319,10 +623,9 @@ export default function App() {
             : {}),
           updatedAt: nowIso,
         };
-      });
-      saveAccounts(next);
-      return next;
-    });
+      },
+      'accounts:updatePersonalDetails'
+    );
 
     if (currentUser?.id === accountId) {
       setCurrentUser((prev) =>
@@ -343,13 +646,13 @@ export default function App() {
     accountId: string,
     updates: WorkerProfileDetailsUpdate
   ) => {
-    const target = accounts.find((acc) => acc.id === accountId);
+    const target = accountsRef.current.find((acc) => acc.id === accountId);
     if (!target) return;
 
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) => {
-        if (acc.id !== accountId) return acc;
+    updateAccountById(
+      accountId,
+      (acc) => {
         const hasLockedJob = (acc.serviceCategoryIds?.length ?? 0) > 0;
         const canSetInitialJob =
           !hasLockedJob &&
@@ -419,10 +722,9 @@ export default function App() {
             : {}),
           updatedAt: nowIso,
         };
-      });
-      saveAccounts(next);
-      return next;
-    });
+      },
+      'accounts:updateWorkerDetails'
+    );
 
     if (currentUser?.id === accountId) {
       setCurrentUser((prev) =>
@@ -445,13 +747,13 @@ export default function App() {
     accountId: string,
     updates: ContactInfoUpdate
   ): ActionResult => {
-    const target = accounts.find((acc) => acc.id === accountId);
+    const target = accountsRef.current.find((acc) => acc.id === accountId);
     if (!target) {
       return { ok: false, error: 'Account not found.' };
     }
 
     const emailLower = updates.email.toLowerCase();
-    const duplicate = accounts.find(
+    const duplicate = accountsRef.current.find(
       (acc) =>
         acc.id !== accountId &&
         (acc.email.toLowerCase() === emailLower || acc.phone === updates.phone)
@@ -468,20 +770,16 @@ export default function App() {
     const newIdentifier = updates.email || updates.phone;
     const nowIso = new Date().toISOString();
 
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === accountId
-          ? {
-              ...acc,
-              phone: updates.phone,
-              email: updates.email,
-              updatedAt: nowIso,
-            }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      accountId,
+      (acc) => ({
+        ...acc,
+        phone: updates.phone,
+        email: updates.email,
+        updatedAt: nowIso,
+      }),
+      'accounts:updateContactInfo'
+    );
 
     if (currentUser?.id === accountId) {
       setCurrentUser((prev) =>
@@ -490,37 +788,55 @@ export default function App() {
     }
 
     if (oldIdentifier !== newIdentifier && target.role === 'consumer') {
-      setBookings((prev) => {
-        const next = prev.map((bk) =>
-          bk.customerIdentifier === oldIdentifier
-            ? { ...bk, customerIdentifier: newIdentifier }
-            : bk
-        );
-        saveBookings(next);
-        return next;
+      const changedBookings: BookingRecord[] = [];
+      const nextBookings = bookingsRef.current.map((bk) => {
+        if (bk.customerIdentifier !== oldIdentifier) return bk;
+        const updated = { ...bk, customerIdentifier: newIdentifier };
+        changedBookings.push(updated);
+        return updated;
       });
+      if (changedBookings.length > 0) {
+        commitBookings(nextBookings);
+        for (const bk of changedBookings) {
+          void saveBookingToFirestore(bk).catch((err) =>
+            reportFirestoreError('bookings:syncIdentifier', err)
+          );
+        }
+      }
 
-      setReviews((prev) => {
-        const next = prev.map((rev) =>
-          rev.customerIdentifier === oldIdentifier
-            ? { ...rev, customerIdentifier: newIdentifier }
-            : rev
-        );
-        saveReviews(next);
-        return next;
+      const changedReviews: ReviewRecord[] = [];
+      const nextReviews = reviewsRef.current.map((rev) => {
+        if (rev.customerIdentifier !== oldIdentifier) return rev;
+        const updated = { ...rev, customerIdentifier: newIdentifier };
+        changedReviews.push(updated);
+        return updated;
       });
+      if (changedReviews.length > 0) {
+        commitReviews(nextReviews);
+        for (const rev of changedReviews) {
+          void saveReviewToFirestore(rev).catch((err) =>
+            reportFirestoreError('reviews:syncIdentifier', err)
+          );
+        }
+      }
     }
 
     if (oldIdentifier !== newIdentifier) {
-      setSupportTickets((prev) => {
-        const next = prev.map((ticket) =>
-          ticket.userId === accountId
-            ? { ...ticket, userIdentifier: newIdentifier }
-            : ticket
-        );
-        saveSupportTickets(next);
-        return next;
+      const changedTickets: SupportTicketRecord[] = [];
+      const nextTickets = supportTicketsRef.current.map((ticket) => {
+        if (ticket.userId !== accountId) return ticket;
+        const updated = { ...ticket, userIdentifier: newIdentifier };
+        changedTickets.push(updated);
+        return updated;
       });
+      if (changedTickets.length > 0) {
+        commitSupportTickets(nextTickets);
+        for (const ticket of changedTickets) {
+          void saveSupportTicketToFirestore(ticket).catch((err) =>
+            reportFirestoreError('tickets:syncIdentifier', err)
+          );
+        }
+      }
     }
 
     return { ok: true };
@@ -535,33 +851,26 @@ export default function App() {
       normalized.find((addr) => addr.isDefault) ?? normalized[0];
     const nowIso = new Date().toISOString();
 
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === accountId
-          ? {
-              ...acc,
-              savedAddresses: normalized,
-              address: defaultAddress ? defaultAddress.addressLine : '',
-              updatedAt: nowIso,
-            }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      accountId,
+      (acc) => ({
+        ...acc,
+        savedAddresses: normalized,
+        address: defaultAddress ? defaultAddress.addressLine : '',
+        updatedAt: nowIso,
+      }),
+      'accounts:saveAddresses'
+    );
   };
 
-  const handleChangePassword = (
+  const handleChangePassword = async (
     accountId: string,
     currentPassword: string,
     newPassword: string
-  ): ActionResult => {
-    const target = accounts.find((acc) => acc.id === accountId);
+  ): Promise<ActionResult> => {
+    const target = accountsRef.current.find((acc) => acc.id === accountId);
     if (!target) {
       return { ok: false, error: 'Account not found.' };
-    }
-    if (target.password !== currentPassword) {
-      return { ok: false, error: 'Current password is incorrect.' };
     }
     if (currentPassword === newPassword) {
       return {
@@ -570,25 +879,41 @@ export default function App() {
       };
     }
 
+    if (auth.currentUser) {
+      const result = await updateFirebasePassword(currentPassword, newPassword);
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: result.error ?? 'Unable to update password.',
+        };
+      }
+    } else if (target.password !== currentPassword) {
+      return { ok: false, error: 'Current password is incorrect.' };
+    }
+
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === accountId
-          ? { ...acc, password: newPassword, updatedAt: nowIso }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      accountId,
+      (acc) => ({
+        ...acc,
+        password: auth.currentUser ? '' : newPassword,
+        updatedAt: nowIso,
+      }),
+      'accounts:changePassword'
+    );
 
     return { ok: true };
   };
 
   const handleConfirmBooking = (newBooking: BookingRecord) => {
-    setBookings((prev) => {
-      const next = [newBooking, ...prev];
-      saveBookings(next);
-      return next;
+    const next = [newBooking, ...bookingsRef.current];
+    commitBookings(next);
+    void saveBookingToFirestore(newBooking).catch((err) =>
+      reportFirestoreError('bookings:create', err)
+    );
+    logAppEvent('booking_created', {
+      categoryId: newBooking.categoryId,
+      city: newBooking.city,
     });
   };
 
@@ -620,9 +945,9 @@ export default function App() {
     const now = new Date();
     const nowIso = now.toISOString();
     const nowLabel = formatDateTimeLabel(now);
-    setBookings((prev) => {
-      const next = prev.map((bk) => {
-        if (bk.id !== bookingId) return bk;
+    updateBookingById(
+      bookingId,
+      (bk) => {
         const existingUpdates = bk.statusUpdates ?? [];
 
         if (status === 'Accepted') {
@@ -702,10 +1027,9 @@ export default function App() {
           };
         }
         return { ...bk, status };
-      });
-      saveBookings(next);
-      return next;
-    });
+      },
+      'bookings:updateStatus'
+    );
   };
 
   const handleUpdateJobProgress = (
@@ -721,9 +1045,9 @@ export default function App() {
     const now = new Date();
     const nowIso = now.toISOString();
     const nowLabel = formatDateTimeLabel(now);
-    setBookings((prev) => {
-      const next = prev.map((bk) => {
-        if (bk.id !== bookingId) return bk;
+    updateBookingById(
+      bookingId,
+      (bk) => {
         const nextStatus = updates.status ?? bk.status;
         const nextStage =
           updates.jobStage ??
@@ -779,10 +1103,9 @@ export default function App() {
               }
             : {}),
         };
-      });
-      saveBookings(next);
-      return next;
-    });
+      },
+      'bookings:updateProgress'
+    );
   };
 
   const handleUpdateBookingEarnings = (
@@ -793,45 +1116,37 @@ export default function App() {
       ? Math.max(0, Math.round(earningsAmount))
       : 0;
     const nowIso = new Date().toISOString();
-    setBookings((prev) => {
-      const next = prev.map((bk) =>
-        bk.id === bookingId
-          ? {
-              ...bk,
-              earningsAmount: safeAmount,
-              paymentStatus: 'Paid' as const,
-              paidAt: bk.paidAt ?? nowIso,
-              completedAt: bk.completedAt ?? nowIso,
-            }
-          : bk
-      );
-      saveBookings(next);
-      return next;
-    });
+    updateBookingById(
+      bookingId,
+      (bk) => ({
+        ...bk,
+        earningsAmount: safeAmount,
+        paymentStatus: 'Paid' as const,
+        paidAt: bk.paidAt ?? nowIso,
+        completedAt: bk.completedAt ?? nowIso,
+      }),
+      'bookings:updateEarnings'
+    );
   };
 
   const handleCancelBooking = (bookingId: string, reason: string): boolean => {
-    const target = bookings.find((bk) => bk.id === bookingId);
+    const target = bookingsRef.current.find((bk) => bk.id === bookingId);
     if (!target || !currentUser) return false;
     if (!getBookingTimingInfo(target).canModifyBefore6Hrs) return false;
 
     const cancelledAt = formatDateTimeLabel(new Date());
 
-    setBookings((prev) => {
-      const next = prev.map((bk) =>
-        bk.id === bookingId
-          ? {
-              ...bk,
-              status: 'Cancelled' as const,
-              cancelledAt,
-              cancelledBy: currentUser.role,
-              cancellationReason: reason,
-            }
-          : bk
-      );
-      saveBookings(next);
-      return next;
-    });
+    updateBookingById(
+      bookingId,
+      (bk) => ({
+        ...bk,
+        status: 'Cancelled' as const,
+        cancelledAt,
+        cancelledBy: currentUser.role,
+        cancellationReason: reason,
+      }),
+      'bookings:cancel'
+    );
 
     return true;
   };
@@ -841,7 +1156,7 @@ export default function App() {
     newDate: string,
     newTimeSlot: string
   ): boolean => {
-    const target = bookings.find((bk) => bk.id === bookingId);
+    const target = bookingsRef.current.find((bk) => bk.id === bookingId);
     if (!target) return false;
 
     const now = new Date();
@@ -853,34 +1168,30 @@ export default function App() {
     const rescheduledAt = formatDateTimeLabel(now);
     const newFormattedDate = formatReadableDate(newDate);
 
-    setBookings((prev) => {
-      const next = prev.map((bk) =>
-        bk.id === bookingId
-          ? {
-              ...bk,
-              date: newDate,
-              formattedDate: newFormattedDate,
-              timeSlot: newTimeSlot,
-              rescheduledAt,
-              rescheduleCount: (bk.rescheduleCount ?? 0) + 1,
-              previousSchedule: {
-                date: bk.date,
-                formattedDate: bk.formattedDate,
-                timeSlot: bk.timeSlot,
-              },
-            }
-          : bk
-      );
-      saveBookings(next);
-      return next;
-    });
+    updateBookingById(
+      bookingId,
+      (bk) => ({
+        ...bk,
+        date: newDate,
+        formattedDate: newFormattedDate,
+        timeSlot: newTimeSlot,
+        rescheduledAt,
+        rescheduleCount: (bk.rescheduleCount ?? 0) + 1,
+        previousSchedule: {
+          date: bk.date,
+          formattedDate: bk.formattedDate,
+          timeSlot: bk.timeSlot,
+        },
+      }),
+      'bookings:reschedule'
+    );
 
     return true;
   };
 
   const handleSubmitReview = (input: ReviewSubmissionInput): boolean => {
     if (!currentUser || currentUser.role !== 'consumer') return false;
-    const booking = bookings.find((bk) => bk.id === input.bookingId);
+    const booking = bookingsRef.current.find((bk) => bk.id === input.bookingId);
     if (
       !booking ||
       booking.status !== 'Completed' ||
@@ -890,82 +1201,82 @@ export default function App() {
     }
 
     const nowIso = new Date().toISOString();
-    setReviews((prev) => {
-      const existing = prev.find((rev) => rev.bookingId === booking.id);
-      let next: ReviewRecord[];
-      if (existing) {
-        next = prev.map((rev) =>
-          rev.bookingId === booking.id
-            ? {
-                ...rev,
-                rating: input.rating,
-                headline: input.headline || undefined,
-                comment: input.comment,
-                tags: input.tags,
-                updatedAt: nowIso,
-              }
-            : rev
-        );
-      } else {
-        const newReview: ReviewRecord = {
-          id: `REV-${Date.now().toString(36).toUpperCase()}`,
-          bookingId: booking.id,
-          workerId: booking.workerId,
-          workerName: booking.workerName,
-          serviceId: booking.serviceId,
-          serviceTitle: booking.serviceTitle,
-          categoryId: booking.categoryId,
-          categoryName: booking.categoryName,
-          city: booking.city,
-          customerIdentifier: booking.customerIdentifier,
-          customerName: booking.customerName,
-          rating: input.rating,
-          headline: input.headline || undefined,
-          comment: input.comment,
-          tags: input.tags,
-          createdAt: nowIso,
-        };
-        next = [newReview, ...prev];
-      }
-      saveReviews(next);
-      return next;
-    });
+    const existing = reviewsRef.current.find(
+      (rev) => rev.bookingId === booking.id
+    );
+    let savedReview: ReviewRecord;
+    let next: ReviewRecord[];
+
+    if (existing) {
+      savedReview = {
+        ...existing,
+        rating: input.rating,
+        headline: input.headline || undefined,
+        comment: input.comment,
+        tags: input.tags,
+        updatedAt: nowIso,
+      };
+      next = reviewsRef.current.map((rev) =>
+        rev.bookingId === booking.id ? savedReview : rev
+      );
+    } else {
+      savedReview = {
+        id: `REV-${Date.now().toString(36).toUpperCase()}`,
+        bookingId: booking.id,
+        workerId: booking.workerId,
+        workerName: booking.workerName,
+        serviceId: booking.serviceId,
+        serviceTitle: booking.serviceTitle,
+        categoryId: booking.categoryId,
+        categoryName: booking.categoryName,
+        city: booking.city,
+        customerIdentifier: booking.customerIdentifier,
+        customerName: booking.customerName,
+        rating: input.rating,
+        headline: input.headline || undefined,
+        comment: input.comment,
+        tags: input.tags,
+        createdAt: nowIso,
+      };
+      next = [savedReview, ...reviewsRef.current];
+    }
+
+    commitReviews(next);
+    void saveReviewToFirestore(savedReview).catch((err) =>
+      reportFirestoreError('reviews:submit', err)
+    );
 
     return true;
   };
 
   const handleReplyToReview = (reviewId: string, replyText: string): boolean => {
     if (!currentUser || currentUser.role !== 'worker') return false;
-    const target = reviews.find((rev) => rev.id === reviewId);
+    const target = reviewsRef.current.find((rev) => rev.id === reviewId);
     if (!target || target.workerId !== currentUser.id) return false;
 
     const trimmed = replyText.trim();
     if (trimmed.length < 3) return false;
 
     const nowIso = new Date().toISOString();
-    setReviews((prev) => {
-      const next = prev.map((rev) =>
-        rev.id === reviewId
-          ? {
-              ...rev,
-              workerReply: trimmed,
-              workerRepliedAt: nowIso,
-            }
-          : rev
-      );
-      saveReviews(next);
-      return next;
-    });
+    updateReviewById(
+      reviewId,
+      (rev) => ({
+        ...rev,
+        workerReply: trimmed,
+        workerRepliedAt: nowIso,
+      }),
+      'reviews:reply'
+    );
 
     return true;
   };
 
   const handleCreateSupportTicket = (newTicket: SupportTicketRecord) => {
-    setSupportTickets((prev) => {
-      const next = [newTicket, ...prev];
-      saveSupportTickets(next);
-      return next;
-    });
+    const next = [newTicket, ...supportTicketsRef.current];
+    commitSupportTickets(next);
+    void saveSupportTicketToFirestore(newTicket).catch((err) =>
+      reportFirestoreError('tickets:create', err)
+    );
   };
 
   const handleAddSupportFollowUp = (
@@ -976,39 +1287,38 @@ export default function App() {
     const trimmed = message.trim();
     if (trimmed.length < 5) return false;
 
+    const target = supportTicketsRef.current.find(
+      (ticket) => ticket.id === ticketId
+    );
+    if (
+      !target ||
+      (target.userId !== currentUser.id &&
+        target.userIdentifier !== currentUser.identifier)
+    ) {
+      return false;
+    }
+
     const nowIso = new Date().toISOString();
-    let updated = false;
+    updateSupportTicketById(
+      ticketId,
+      (ticket) => ({
+        ...ticket,
+        followUpNotes: [
+          ...(ticket.followUpNotes ?? []),
+          {
+            id: `NOTE-${Date.now().toString(36).toUpperCase()}`,
+            authorName: currentUser.name || currentUser.identifier,
+            authorRole: currentUser.role,
+            message: trimmed,
+            createdAt: nowIso,
+          },
+        ],
+        updatedAt: nowIso,
+      }),
+      'tickets:addFollowUp'
+    );
 
-    setSupportTickets((prev) => {
-      const next = prev.map((ticket) => {
-        if (ticket.id !== ticketId) return ticket;
-        if (
-          ticket.userId !== currentUser.id &&
-          ticket.userIdentifier !== currentUser.identifier
-        ) {
-          return ticket;
-        }
-        updated = true;
-        return {
-          ...ticket,
-          followUpNotes: [
-            ...(ticket.followUpNotes ?? []),
-            {
-              id: `NOTE-${Date.now().toString(36).toUpperCase()}`,
-              authorName: currentUser.name || currentUser.identifier,
-              authorRole: currentUser.role,
-              message: trimmed,
-              createdAt: nowIso,
-            },
-          ],
-          updatedAt: nowIso,
-        };
-      });
-      if (updated) saveSupportTickets(next);
-      return next;
-    });
-
-    return updated;
+    return true;
   };
 
   const handleUpdateSupportTicketStatus = (
@@ -1017,31 +1327,30 @@ export default function App() {
     resolutionNote?: string
   ): boolean => {
     if (!currentUser) return false;
+    const target = supportTicketsRef.current.find(
+      (ticket) => ticket.id === ticketId
+    );
+    if (
+      !target ||
+      (target.userId !== currentUser.id &&
+        target.userIdentifier !== currentUser.identifier)
+    ) {
+      return false;
+    }
+
     const nowIso = new Date().toISOString();
-    let updated = false;
+    updateSupportTicketById(
+      ticketId,
+      (ticket) => ({
+        ...ticket,
+        status,
+        ...(resolutionNote !== undefined ? { resolutionNote } : {}),
+        updatedAt: nowIso,
+      }),
+      'tickets:updateStatus'
+    );
 
-    setSupportTickets((prev) => {
-      const next = prev.map((ticket) => {
-        if (ticket.id !== ticketId) return ticket;
-        if (
-          ticket.userId !== currentUser.id &&
-          ticket.userIdentifier !== currentUser.identifier
-        ) {
-          return ticket;
-        }
-        updated = true;
-        return {
-          ...ticket,
-          status,
-          ...(resolutionNote !== undefined ? { resolutionNote } : {}),
-          updatedAt: nowIso,
-        };
-      });
-      if (updated) saveSupportTickets(next);
-      return next;
-    });
-
-    return updated;
+    return true;
   };
 
   const handleLoginSuccess = (user: AuthenticatedUser) => {
@@ -1051,6 +1360,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    void signOutFirebase();
     setCurrentUser(null);
     setAuthView(null);
     setActiveDialog(null);
@@ -1059,26 +1369,41 @@ export default function App() {
   const handleAdminSaveCategories = (next: ServiceCategory[]) => {
     setCategories(next);
     saveCategories(next);
+    void savePlatformCategoriesToFirestore(next).catch((err) =>
+      reportFirestoreError('config:categories', err)
+    );
   };
 
   const handleAdminSaveServices = (next: HomeServiceItem[]) => {
     setServices(next);
     saveServices(next);
+    void savePlatformServicesToFirestore(next).catch((err) =>
+      reportFirestoreError('config:services', err)
+    );
   };
 
   const handleAdminSaveCommission = (next: CommissionConfig) => {
     setCommissionConfig(next);
     saveCommissionConfig(next);
+    void saveCommissionConfigToFirestore(next).catch((err) =>
+      reportFirestoreError('config:commission', err)
+    );
   };
 
   const handleAdminSaveOffers = (next: OfferCoupon[]) => {
     setOffers(next);
     saveOffers(next);
+    void saveOffersToFirestore(next).catch((err) =>
+      reportFirestoreError('config:offers', err)
+    );
   };
 
   const handleAdminSaveSettings = (next: PlatformSettings) => {
     setPlatformSettings(next);
     savePlatformSettings(next);
+    void savePlatformSettingsToFirestore(next).catch((err) =>
+      reportFirestoreError('config:settings', err)
+    );
   };
 
   const handleAdminResetCatalog = () => {
@@ -1088,6 +1413,12 @@ export default function App() {
     saveCategories(seedCats);
     setServices(seedSvcs);
     saveServices(seedSvcs);
+    void savePlatformCategoriesToFirestore(seedCats).catch((err) =>
+      reportFirestoreError('config:resetCategories', err)
+    );
+    void savePlatformServicesToFirestore(seedSvcs).catch((err) =>
+      reportFirestoreError('config:resetServices', err)
+    );
   };
 
   const handleAdminToggleBlockAccount = (
@@ -1096,24 +1427,18 @@ export default function App() {
     reason?: string
   ) => {
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === accountId
-          ? {
-              ...acc,
-              isBlocked: blocked,
-              blockedReason: blocked ? reason : undefined,
-              blockedAt: blocked ? nowIso : undefined,
-              ...(blocked && acc.role === 'worker'
-                ? { isAvailable: false }
-                : {}),
-              updatedAt: nowIso,
-            }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      accountId,
+      (acc) => ({
+        ...acc,
+        isBlocked: blocked,
+        blockedReason: blocked ? reason : undefined,
+        blockedAt: blocked ? nowIso : undefined,
+        ...(blocked && acc.role === 'worker' ? { isAvailable: false } : {}),
+        updatedAt: nowIso,
+      }),
+      'admin:toggleBlockAccount'
+    );
   };
 
   const handleAdminUpdateCustomerAccount = (
@@ -1121,21 +1446,17 @@ export default function App() {
     updates: { name: string; phone: string; city: string }
   ) => {
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === accountId
-          ? {
-              ...acc,
-              name: updates.name,
-              phone: updates.phone,
-              city: updates.city,
-              updatedAt: nowIso,
-            }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      accountId,
+      (acc) => ({
+        ...acc,
+        name: updates.name,
+        phone: updates.phone,
+        city: updates.city,
+        updatedAt: nowIso,
+      }),
+      'admin:updateCustomer'
+    );
   };
 
   const handleAdminApproveWorker = (
@@ -1144,20 +1465,16 @@ export default function App() {
     note?: string
   ) => {
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === workerId
-          ? {
-              ...acc,
-              workerApprovalStatus: status,
-              workerApprovalNote: note,
-              updatedAt: nowIso,
-            }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      workerId,
+      (acc) => ({
+        ...acc,
+        workerApprovalStatus: status,
+        workerApprovalNote: note,
+        updatedAt: nowIso,
+      }),
+      'admin:approveWorker'
+    );
   };
 
   const handleAdminToggleVerifyWorker = (
@@ -1165,15 +1482,11 @@ export default function App() {
     verified: boolean
   ) => {
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === workerId
-          ? { ...acc, isVerifiedByAdmin: verified, updatedAt: nowIso }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      workerId,
+      (acc) => ({ ...acc, isVerifiedByAdmin: verified, updatedAt: nowIso }),
+      'admin:verifyWorker'
+    );
   };
 
   const handleAdminToggleWorkerAvailability = (
@@ -1181,44 +1494,38 @@ export default function App() {
     available: boolean
   ) => {
     const nowIso = new Date().toISOString();
-    setAccounts((prev) => {
-      const next = prev.map((acc) =>
-        acc.id === workerId
-          ? { ...acc, isAvailable: available, updatedAt: nowIso }
-          : acc
-      );
-      saveAccounts(next);
-      return next;
-    });
+    updateAccountById(
+      workerId,
+      (acc) => ({ ...acc, isAvailable: available, updatedAt: nowIso }),
+      'admin:toggleWorkerAvailability'
+    );
   };
 
   const handleAdminDeleteAccount = (accountId: string) => {
-    setAccounts((prev) => {
-      const next = prev.filter((acc) => acc.id !== accountId);
-      saveAccounts(next);
-      return next;
-    });
+    const next = accountsRef.current.filter((acc) => acc.id !== accountId);
+    commitAccounts(next);
+    void deleteAccountFromFirestore(accountId).catch((err) =>
+      reportFirestoreError('admin:deleteAccount', err)
+    );
   };
 
   const handleAdminUpdateBooking = (
     bookingId: string,
     updates: Partial<BookingRecord>
   ) => {
-    setBookings((prev) => {
-      const next = prev.map((bk) =>
-        bk.id === bookingId ? { ...bk, ...updates } : bk
-      );
-      saveBookings(next);
-      return next;
-    });
+    updateBookingById(
+      bookingId,
+      (bk) => ({ ...bk, ...updates }),
+      'admin:updateBooking'
+    );
   };
 
   const handleAdminDeleteBooking = (bookingId: string) => {
-    setBookings((prev) => {
-      const next = prev.filter((bk) => bk.id !== bookingId);
-      saveBookings(next);
-      return next;
-    });
+    const next = bookingsRef.current.filter((bk) => bk.id !== bookingId);
+    commitBookings(next);
+    void deleteBookingFromFirestore(bookingId).catch((err) =>
+      reportFirestoreError('admin:deleteBooking', err)
+    );
   };
 
   const handleAdminToggleHideReview = (
@@ -1227,56 +1534,47 @@ export default function App() {
     note?: string
   ) => {
     const nowIso = new Date().toISOString();
-    setReviews((prev) => {
-      const next = prev.map((rev) =>
-        rev.id === reviewId
-          ? {
-              ...rev,
-              isHidden: hidden,
-              adminModerationNote: note,
-              updatedAt: nowIso,
-            }
-          : rev
-      );
-      saveReviews(next);
-      return next;
-    });
+    updateReviewById(
+      reviewId,
+      (rev) => ({
+        ...rev,
+        isHidden: hidden,
+        adminModerationNote: note,
+        updatedAt: nowIso,
+      }),
+      'admin:toggleHideReview'
+    );
   };
 
   const handleAdminDeleteReview = (reviewId: string) => {
-    setReviews((prev) => {
-      const next = prev.filter((rev) => rev.id !== reviewId);
-      saveReviews(next);
-      return next;
-    });
+    const next = reviewsRef.current.filter((rev) => rev.id !== reviewId);
+    commitReviews(next);
+    void deleteReviewFromFirestore(reviewId).catch((err) =>
+      reportFirestoreError('admin:deleteReview', err)
+    );
   };
 
   const handleAdminReplyTicket = (ticketId: string, message: string) => {
     const nowIso = new Date().toISOString();
-    setSupportTickets((prev) => {
-      const next = prev.map((ticket) =>
-        ticket.id === ticketId
-          ? {
-              ...ticket,
-              status:
-                ticket.status === 'Open' ? 'Under Review' : ticket.status,
-              followUpNotes: [
-                ...(ticket.followUpNotes ?? []),
-                {
-                  id: `NOTE-${Date.now().toString(36).toUpperCase()}`,
-                  authorName: 'Platform Support',
-                  authorRole: 'admin' as const,
-                  message,
-                  createdAt: nowIso,
-                },
-              ],
-              updatedAt: nowIso,
-            }
-          : ticket
-      );
-      saveSupportTickets(next);
-      return next;
-    });
+    updateSupportTicketById(
+      ticketId,
+      (ticket) => ({
+        ...ticket,
+        status: ticket.status === 'Open' ? 'Under Review' : ticket.status,
+        followUpNotes: [
+          ...(ticket.followUpNotes ?? []),
+          {
+            id: `NOTE-${Date.now().toString(36).toUpperCase()}`,
+            authorName: 'Platform Support',
+            authorRole: 'admin' as const,
+            message,
+            createdAt: nowIso,
+          },
+        ],
+        updatedAt: nowIso,
+      }),
+      'admin:replyTicket'
+    );
   };
 
   const handleAdminUpdateTicketStatus = (
@@ -1285,20 +1583,16 @@ export default function App() {
     resolutionNote?: string
   ) => {
     const nowIso = new Date().toISOString();
-    setSupportTickets((prev) => {
-      const next = prev.map((ticket) =>
-        ticket.id === ticketId
-          ? {
-              ...ticket,
-              status,
-              ...(resolutionNote !== undefined ? { resolutionNote } : {}),
-              updatedAt: nowIso,
-            }
-          : ticket
-      );
-      saveSupportTickets(next);
-      return next;
-    });
+    updateSupportTicketById(
+      ticketId,
+      (ticket) => ({
+        ...ticket,
+        status,
+        ...(resolutionNote !== undefined ? { resolutionNote } : {}),
+        updatedAt: nowIso,
+      }),
+      'admin:updateTicketStatus'
+    );
   };
 
   const renderInfoDialog = () =>
@@ -1373,7 +1667,10 @@ export default function App() {
         categories={categories}
         requireWorkerApproval={platformSettings.requireWorkerApproval}
         onRegisterAccount={handleRegisterAccount}
-        onBackHome={() => setAuthView(null)}
+        onLinkFirebaseUid={handleLinkFirebaseUid}
+        onBackHome={() => {
+          setAuthView(null);
+        }}
         onLoginSuccess={handleLoginSuccess}
       />
     );
