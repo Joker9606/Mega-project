@@ -38,6 +38,8 @@ import {
   loadOffers,
   loadPlatformSettings,
   loadServices,
+  normalizeCategories,
+  normalizeServices,
   saveCategories,
   saveOffers,
   savePlatformSettings,
@@ -65,6 +67,8 @@ import {
   loadSupportTickets,
   normalizeAvailableSlotIds,
   normalizeBlockedDates,
+  normalizeBookings,
+  normalizeReviews,
   normalizeSavedAddresses,
   saveAccounts,
   saveBookings,
@@ -199,21 +203,23 @@ export default function App() {
         commitAccounts(next);
       },
       onBookings: (next) => {
-        commitBookings(next);
+        commitBookings(normalizeBookings(next));
       },
       onReviews: (next) => {
-        commitReviews(next);
+        commitReviews(normalizeReviews(next));
       },
       onSupportTickets: (next) => {
         commitSupportTickets(next);
       },
       onCategories: (next) => {
-        setCategories(next);
-        saveCategories(next);
+        const clean = normalizeCategories(next);
+        setCategories(clean);
+        saveCategories(clean);
       },
       onServices: (next) => {
-        setServices(next);
-        saveServices(next);
+        const clean = normalizeServices(next);
+        setServices(clean);
+        saveServices(clean);
       },
       onOffers: (next) => {
         setOffers(next);

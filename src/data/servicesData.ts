@@ -51,6 +51,19 @@ export interface HomeServiceItem {
   includes: string[];
 }
 
+const DEVANAGARI_PATTERN = /[\u0900-\u097F]/;
+const HINDI_PAREN_PATTERN = /\s*\([^)]*[\u0900-\u097F][^)]*\)/g;
+
+/** Checks whether text contains Devanagari characters. */
+export function hasDevanagari(value: string): boolean {
+  return DEVANAGARI_PATTERN.test(value);
+}
+
+/** Strips parenthetical Hindi translations from cached labels. */
+export function stripHindiLabel(value: string): string {
+  return value.replace(HINDI_PAREN_PATTERN, '').replace(/\s{2,}/g, ' ').trim();
+}
+
 export const QUICK_SEARCH_TERMS: { label: string; query: string }[] = [
   { label: 'Plumber', query: 'Plumber' },
   { label: 'Electrician', query: 'Electrician' },
@@ -63,112 +76,112 @@ export const QUICK_SEARCH_TERMS: { label: string; query: string }[] = [
 export const SERVICE_CATEGORIES: ServiceCategory[] = [
   {
     id: 'plumbing',
-    name: 'Plumber (नलसाज़)',
+    name: 'Plumber',
     accentBg: 'bg-sky-50',
     bgClass: 'from-[#0369a1] to-[#075985]',
     shortLabel: 'Plumbing',
   },
   {
     id: 'electrical',
-    name: 'Electrician (बिजली मिस्त्री)',
+    name: 'Electrician',
     accentBg: 'bg-amber-50',
     bgClass: 'from-[#b45309] to-[#92400e]',
     shortLabel: 'Electrical',
   },
   {
     id: 'carpentry',
-    name: 'Carpenter (बढ़ई)',
+    name: 'Carpenter',
     accentBg: 'bg-orange-50',
     bgClass: 'from-[#c2410c] to-[#9a3412]',
     shortLabel: 'Carpentry',
   },
   {
     id: 'painting',
-    name: 'Painter (पुताई वाला)',
+    name: 'Painter',
     accentBg: 'bg-indigo-50',
     bgClass: 'from-[#4338ca] to-[#312e81]',
     shortLabel: 'Painting',
   },
   {
     id: 'cleaning',
-    name: 'Cleaner / Maid (सफ़ाई कर्मी)',
+    name: 'Cleaner / Maid',
     accentBg: 'bg-teal-50',
     bgClass: 'from-[#0e6b73] to-[#084d54]',
     shortLabel: 'Daily Help',
   },
   {
     id: 'cooking',
-    name: 'Cook (रसोइया)',
+    name: 'Cook',
     accentBg: 'bg-rose-50',
     bgClass: 'from-[#be123c] to-[#881337]',
     shortLabel: 'Cooking',
   },
   {
     id: 'ac-appliance',
-    name: 'AC & Appliance (उपकरण मिस्त्री)',
+    name: 'AC & Appliance',
     accentBg: 'bg-blue-50',
     bgClass: 'from-[#1d4ed8] to-[#1e3a8a]',
     shortLabel: 'Appliances',
   },
   {
     id: 'masonry',
-    name: 'Mason (राजमिस्त्री)',
+    name: 'Mason',
     accentBg: 'bg-stone-100',
     bgClass: 'from-[#57534e] to-[#292524]',
     shortLabel: 'Masonry',
   },
   {
     id: 'driver',
-    name: 'Driver (चालक)',
+    name: 'Driver',
     accentBg: 'bg-slate-100',
     bgClass: 'from-[#334155] to-[#0f172a]',
     shortLabel: 'Driving',
   },
   {
     id: 'gardening',
-    name: 'Gardener (माली)',
+    name: 'Gardener',
     accentBg: 'bg-emerald-50',
     bgClass: 'from-[#047857] to-[#064e3b]',
     shortLabel: 'Gardening',
   },
   {
     id: 'elder-care',
-    name: 'Elder & Care (देखभाल कर्मी)',
+    name: 'Elder & Care',
     accentBg: 'bg-pink-50',
     bgClass: 'from-[#9d174d] to-[#701a3c]',
     shortLabel: 'Care & Nanny',
   },
   {
     id: 'vehicle-care',
-    name: 'Mechanic (वाहन मिस्त्री)',
+    name: 'Mechanic',
     accentBg: 'bg-cyan-50',
     bgClass: 'from-[#0e7490] to-[#164e63]',
     shortLabel: 'Vehicle Care',
   },
   {
     id: 'tailoring',
-    name: 'Tailor (दर्ज़ी)',
+    name: 'Tailor',
     accentBg: 'bg-purple-50',
     bgClass: 'from-[#7e22ce] to-[#581c87]',
     shortLabel: 'Tailoring',
   },
   {
     id: 'laundry',
-    name: 'Laundry (धोबी)',
+    name: 'Laundry',
     accentBg: 'bg-lime-50',
     bgClass: 'from-[#4d7c0f] to-[#365314]',
     shortLabel: 'Laundry',
   },
   {
     id: 'pest-control',
-    name: 'Pest Control (कीट नियंत्रण)',
+    name: 'Pest Control',
     accentBg: 'bg-violet-50',
     bgClass: 'from-[#6d28d9] to-[#4c1d95]',
     shortLabel: 'Pest Control',
   },
   {
     id: 'moving-help',
-    name: 'Helper & Errands (मददगार)',
+    name: 'Helper & Errands',
     accentBg: 'bg-fuchsia-50',
     bgClass: 'from-[#a21caf] to-[#701a75]',
     shortLabel: 'Errands & Shifting',
@@ -178,7 +191,7 @@ export const SERVICE_CATEGORIES: ServiceCategory[] = [
 export const PROMO_HIGHLIGHTS: PromoHighlight[] = [
   {
     id: 'promo-plumbing',
-    title: 'Plumber (नलसाज़)',
+    title: 'Plumber',
     subtitle: 'Plumbing',
     highlightTag: 'Taps, pipes, drains & water tanks',
     bgClass: 'from-[#0369a1] to-[#075985]',
@@ -187,7 +200,7 @@ export const PROMO_HIGHLIGHTS: PromoHighlight[] = [
   },
   {
     id: 'promo-electrical',
-    title: 'Electrician (बिजली मिस्त्री)',
+    title: 'Electrician',
     subtitle: 'Electrical',
     highlightTag: 'Fans, switches, MCB & wiring',
     bgClass: 'from-[#b45309] to-[#92400e]',
@@ -196,7 +209,7 @@ export const PROMO_HIGHLIGHTS: PromoHighlight[] = [
   },
   {
     id: 'promo-carpenter',
-    title: 'Carpenter (बढ़ई)',
+    title: 'Carpenter',
     subtitle: 'Carpentry',
     highlightTag: 'Doors, locks, hinges & furniture',
     bgClass: 'from-[#c2410c] to-[#9a3412]',
@@ -205,7 +218,7 @@ export const PROMO_HIGHLIGHTS: PromoHighlight[] = [
   },
   {
     id: 'promo-cleaner',
-    title: 'Housemaid & Cook (सफ़ाई व रसोइया)',
+    title: 'Housemaid & Cook',
     subtitle: 'Daily Help',
     highlightTag: 'Home cleaning, utensils & meals',
     bgClass: 'from-[#0e6b73] to-[#084d54]',
@@ -218,11 +231,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-plumber',
     categoryId: 'plumbing',
-    title: 'Plumber (नलसाज़)',
+    title: 'Plumber',
     tagline: 'Taps, pipes, drains & water tanks',
     duration: '45 mins',
     isPopular: true,
-    tags: ['plumber', 'plumbing', 'नलसाज़', 'नल मिस्त्री', 'tap', 'pipe', 'leak', 'sink', 'drain', 'toilet', 'water'],
+    tags: ['plumber', 'plumbing', 'tap', 'pipe', 'leak', 'sink', 'drain', 'toilet', 'water'],
     includes: [
       'Tap, mixer, flush, and leaking pipe repairs',
       'Blocked sink, bathroom drain, and trap clearing',
@@ -232,11 +245,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-electrician',
     categoryId: 'electrical',
-    title: 'Electrician (बिजली मिस्त्री)',
+    title: 'Electrician',
     tagline: 'Fans, switches, MCB & wiring',
     duration: '45 mins',
     isPopular: true,
-    tags: ['electrician', 'electrical', 'बिजली मिस्त्री', 'fan', 'switch', 'mcb', 'wiring', 'light', 'inverter'],
+    tags: ['electrician', 'electrical', 'fan', 'switch', 'mcb', 'wiring', 'light', 'inverter'],
     includes: [
       'Ceiling fan, tube light, switchboard, and socket repair',
       'MCB, fuse, and inverter backup wiring check',
@@ -246,11 +259,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-carpenter',
     categoryId: 'carpentry',
-    title: 'Carpenter (बढ़ई)',
+    title: 'Carpenter',
     tagline: 'Doors, locks, hinges & furniture',
     duration: '60 mins',
     isPopular: true,
-    tags: ['carpenter', 'carpentry', 'बढ़ई', 'wood', 'door', 'furniture', 'cupboard', 'hinge', 'shelf'],
+    tags: ['carpenter', 'carpentry', 'wood', 'door', 'furniture', 'cupboard', 'hinge', 'shelf'],
     includes: [
       'Door alignment, hinge, handle, and cupboard repair',
       'Bed, table, chair, and modular furniture assembly',
@@ -260,11 +273,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-painter',
     categoryId: 'painting',
-    title: 'Painter (पुताई वाला)',
+    title: 'Painter',
     tagline: 'Walls, putty, whitewash & grills',
     duration: '1 day',
     isPopular: true,
-    tags: ['painter', 'painting', 'पुताई वाला', 'पेंटर', 'wall', 'putty', 'whitewash', 'waterproofing', 'color'],
+    tags: ['painter', 'painting', 'wall', 'putty', 'whitewash', 'waterproofing', 'color'],
     includes: [
       'Interior & exterior wall painting and whitewashing',
       'Wall putty, crack filling, and dampness touch-up',
@@ -274,11 +287,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-housemaid',
     categoryId: 'cleaning',
-    title: 'Housemaid / Home Cleaner (सफ़ाई कर्मी)',
+    title: 'Housemaid / Home Cleaner',
     tagline: 'Sweeping, mopping, utensils & rooms',
     duration: '60 mins',
     isPopular: true,
-    tags: ['maid', 'housemaid', 'cleaner', 'cleaning', 'सफ़ाई कर्मी', 'कामवाली', 'sweeping', 'mopping', 'utensils', 'jhadu', 'pocha'],
+    tags: ['maid', 'housemaid', 'cleaner', 'cleaning', 'sweeping', 'mopping', 'utensils'],
     includes: [
       'Daily floor sweeping, wet mopping, and dusting',
       'Utensil washing and kitchen slab cleanup',
@@ -288,11 +301,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-cook',
     categoryId: 'cooking',
-    title: 'Home Cook (रसोइया)',
+    title: 'Home Cook',
     tagline: 'Fresh breakfast, lunch, dinner & tiffin',
     duration: '90 mins',
     isPopular: true,
-    tags: ['cook', 'cooking', 'chef', 'रसोइया', 'khana', 'roti', 'sabzi', 'tiffin', 'meals', 'breakfast', 'dinner'],
+    tags: ['cook', 'cooking', 'chef', 'roti', 'sabzi', 'tiffin', 'meals', 'breakfast', 'dinner'],
     includes: [
       'Fresh everyday breakfast, lunch, or dinner preparation',
       'Vegetable chopping, dough kneading, and tiffin packing',
@@ -302,11 +315,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-ac-technician',
     categoryId: 'ac-appliance',
-    title: 'AC & Fridge Technician (एसी और फ्रिज मिस्त्री)',
+    title: 'AC & Fridge Technician',
     tagline: 'AC servicing, fridge, washer & geyser',
     duration: '60 mins',
     isPopular: true,
-    tags: ['ac', 'fridge', 'refrigerator', 'एसी मिस्त्री', 'फ्रिज मिस्त्री', 'washing machine', 'geyser', 'appliance', 'technician', 'repair'],
+    tags: ['ac', 'fridge', 'refrigerator', 'washing machine', 'geyser', 'appliance', 'technician', 'repair'],
     includes: [
       'Split & window AC servicing, filter wash, and cooling check',
       'Refrigerator, washing machine, microwave, and geyser repair',
@@ -316,10 +329,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-mason',
     categoryId: 'masonry',
-    title: 'Mason (राजमिस्त्री)',
+    title: 'Mason',
     tagline: 'Plastering, tiles, bricks & crack repair',
     duration: 'Half day',
-    tags: ['mason', 'rajmistri', 'राजमिस्त्री', 'masonry', 'cement', 'plaster', 'tiles', 'brick', 'wall', 'floor'],
+    tags: ['mason', 'masonry', 'cement', 'plaster', 'tiles', 'brick', 'wall', 'floor'],
     includes: [
       'Wall plastering, cement patchwork, and crack sealing',
       'Floor or bathroom tile fixing and grouting',
@@ -329,11 +342,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-driver',
     categoryId: 'driver',
-    title: 'Driver (चालक)',
+    title: 'Driver',
     tagline: 'Office commute, errands & outstation trips',
     duration: 'Flexible',
     isPopular: true,
-    tags: ['driver', 'car driver', 'चालक', 'ड्राइवर', 'driving', 'commute', 'pickup', 'drop', 'outstation'],
+    tags: ['driver', 'car driver', 'driving', 'commute', 'pickup', 'drop', 'outstation'],
     includes: [
       'Personal car driving for office, school, or hospital visits',
       'Hourly local errands or full-day city driving',
@@ -343,10 +356,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-gardener',
     categoryId: 'gardening',
-    title: 'Gardener (माली)',
+    title: 'Gardener',
     tagline: 'Lawn care, pruning, pots & plants',
     duration: '60 mins',
-    tags: ['gardener', 'mali', 'माली', 'gardening', 'plants', 'lawn', 'balcony', 'pruning', 'soil'],
+    tags: ['gardener', 'gardening', 'plants', 'lawn', 'balcony', 'pruning', 'soil'],
     includes: [
       'Lawn mowing, plant pruning, and weed removal',
       'Balcony & terrace pot repotting and soil care',
@@ -356,10 +369,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-elder-care',
     categoryId: 'elder-care',
-    title: 'Elder Care & Patient Attendant (बुज़ुर्ग व मरीज़ देखभाल)',
+    title: 'Elder Care & Patient Attendant',
     tagline: 'Senior mobility, meals & recovery care',
     duration: '2 hours',
-    tags: ['elder care', 'caretaker', 'attendant', 'देखभाल', 'बुज़ुर्ग', 'senior', 'patient', 'nurse', 'ayah'],
+    tags: ['elder care', 'caretaker', 'attendant', 'senior', 'patient', 'nurse'],
     includes: [
       'Mobility, walking, and daily routine assistance for seniors',
       'Meal, hydration, and prescribed schedule reminders',
@@ -369,11 +382,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-babysitter',
     categoryId: 'elder-care',
-    title: 'Babysitter / Nanny (आया / शिशु देखभाल)',
+    title: 'Babysitter / Nanny',
     tagline: 'Safe daytime childcare & feeding help',
     duration: '2 hours',
     cardBgClass: 'from-[#be185d] to-[#831843]',
-    tags: ['babysitter', 'nanny', 'आया', 'childcare', 'baby', 'kids', 'ayah'],
+    tags: ['babysitter', 'nanny', 'childcare', 'baby', 'kids'],
     includes: [
       'Supervised daytime child care at home',
       'Feeding, playtime, and school readiness help',
@@ -383,10 +396,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-mechanic',
     categoryId: 'vehicle-care',
-    title: 'Bike & Car Mechanic (वाहन मिस्त्री)',
+    title: 'Bike & Car Mechanic',
     tagline: 'Puncture, battery jump-start & servicing',
     duration: '45 mins',
-    tags: ['mechanic', 'वाहन मिस्त्री', 'मैकेनिक', 'bike', 'scooter', 'car', 'puncture', 'tire', 'battery', 'vehicle', 'wash'],
+    tags: ['mechanic', 'bike', 'scooter', 'car', 'puncture', 'tire', 'battery', 'vehicle', 'wash'],
     includes: [
       'Doorstep flat tire / puncture and battery jump-start help',
       'Two-wheeler & car basic servicing and oil/filter check',
@@ -396,10 +409,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-tailor',
     categoryId: 'tailoring',
-    title: 'Tailor (दर्ज़ी)',
+    title: 'Tailor',
     tagline: 'Alterations, zippers, seams & fitting',
     duration: '60 mins',
-    tags: ['tailor', 'darzi', 'दर्ज़ी', 'stitching', 'alteration', 'clothes', 'zipper', 'button', 'mending'],
+    tags: ['tailor', 'stitching', 'alteration', 'clothes', 'zipper', 'button', 'mending'],
     includes: [
       'Trouser, kurta, blouse, and shirt alterations',
       'Zipper, button, hook, and torn seam repairs',
@@ -409,10 +422,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-laundry',
     categoryId: 'laundry',
-    title: 'Laundry & Ironing (धोबी / इस्त्री)',
+    title: 'Laundry & Ironing',
     tagline: 'Clothes washing, steam & dry ironing',
     duration: '60 mins',
-    tags: ['laundry', 'dhobi', 'धोबी', 'इस्त्री', 'ironing', 'pressing', 'istree', 'washing', 'clothes'],
+    tags: ['laundry', 'ironing', 'pressing', 'washing', 'clothes'],
     includes: [
       'Doorstep pickup/drop or on-site clothes washing',
       'Steam and dry ironing (pressing) of daily wear',
@@ -422,10 +435,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-pest-control',
     categoryId: 'pest-control',
-    title: 'Pest Control Technician (कीट नियंत्रण कर्मी)',
+    title: 'Pest Control Technician',
     tagline: 'Cockroach, termite & mosquito control',
     duration: '45 mins',
-    tags: ['pest control', 'कीट नियंत्रण', 'cockroach', 'termite', 'ant', 'mosquito', 'bedbug', 'sanitization'],
+    tags: ['pest control', 'cockroach', 'termite', 'ant', 'mosquito', 'bedbug', 'sanitization'],
     includes: [
       'Kitchen cockroach and ant gel treatment',
       'Termite, bedbug, and mosquito spray control',
@@ -435,11 +448,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-locksmith',
     categoryId: 'carpentry',
-    title: 'Locksmith (चाबी वाला / ताला मिस्त्री)',
+    title: 'Locksmith',
     tagline: 'Door locks, latches & duplicate keys',
     duration: '30 mins',
     cardBgClass: 'from-[#b45309] to-[#7c2d12]',
-    tags: ['locksmith', 'key', 'lock', 'चाबी वाला', 'ताला मिस्त्री', 'chabi', 'door lock', 'almirah', 'duplicate key'],
+    tags: ['locksmith', 'key', 'lock', 'door lock', 'almirah', 'duplicate key'],
     includes: [
       'Jammed main door, bedroom, or cupboard lock opening',
       'New mortise/padlock fitting and latch repair',
@@ -449,11 +462,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-ro-technician',
     categoryId: 'plumbing',
-    title: 'Water Purifier & RO Technician (आरओ और टंकी मिस्त्री)',
+    title: 'Water Purifier & RO Technician',
     tagline: 'RO filters, TDS check & tank cleaning',
     duration: '60 mins',
     cardBgClass: 'from-[#0284c7] to-[#0c4a6e]',
-    tags: ['ro', 'water purifier', 'filter', 'आरओ', 'टंकी सफ़ाई', 'tank cleaner', 'drinking water', 'plumber'],
+    tags: ['ro', 'water purifier', 'filter', 'tank cleaner', 'drinking water', 'plumber'],
     includes: [
       'RO sediment, carbon filter, and membrane servicing',
       'Water TDS level and leakage check',
@@ -463,11 +476,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-gas-stove',
     categoryId: 'ac-appliance',
-    title: 'Gas Stove & Chimney Technician (गैस चूल्हा मिस्त्री)',
+    title: 'Gas Stove & Chimney Technician',
     tagline: 'Burners, auto-ignition & chimney care',
     duration: '45 mins',
     cardBgClass: 'from-[#2563eb] to-[#1e3a8a]',
-    tags: ['gas stove', 'chimney', 'गैस चूल्हा', 'burner', 'hob', 'kitchen', 'technician', 'repair'],
+    tags: ['gas stove', 'chimney', 'burner', 'hob', 'kitchen', 'technician', 'repair'],
     includes: [
       'Gas burner cleaning, nozzle unclogging, and flame check',
       'Auto-ignition and gas pipe safety inspection',
@@ -477,11 +490,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-welder',
     categoryId: 'masonry',
-    title: 'Welder & Gate Fabricator (वेल्डर / लोहा मिस्त्री)',
+    title: 'Welder & Gate Fabricator',
     tagline: 'Gates, window grills & metal railings',
     duration: '90 mins',
     cardBgClass: 'from-[#475569] to-[#1e293b]',
-    tags: ['welder', 'welding', 'वेल्डर', 'लोहा मिस्त्री', 'gate', 'grill', 'railing', 'iron', 'metal', 'shed'],
+    tags: ['welder', 'welding', 'gate', 'grill', 'railing', 'iron', 'metal', 'shed'],
     includes: [
       'Main gate hinge, lock, and broken iron welding',
       'Balcony grill, window mesh, and railing repair',
@@ -491,10 +504,10 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-mover-helper',
     categoryId: 'moving-help',
-    title: 'Shifting Helper / Loader (सामान उठाने वाला मददगार)',
+    title: 'Shifting Helper / Loader',
     tagline: 'Furniture lifting, loading & relocation',
     duration: '90 mins',
-    tags: ['helper', 'loader', 'मददगार', 'moving', 'shifting', 'packers', 'furniture', 'lifting', 'luggage'],
+    tags: ['helper', 'loader', 'moving', 'shifting', 'packers', 'furniture', 'lifting', 'luggage'],
     includes: [
       'Heavy furniture, fridge, and almirah lifting & moving',
       'Room-to-room shifting or house relocation loading help',
@@ -504,11 +517,11 @@ export const HOME_SERVICES: HomeServiceItem[] = [
   {
     id: 'svc-errand-runner',
     categoryId: 'moving-help',
-    title: 'Grocery, Milk & Medicine Runner (राशन और दवाई मददगार)',
+    title: 'Grocery, Milk & Medicine Runner',
     tagline: 'Milk, kirana, veggies & medicine pickup',
     duration: '45 mins',
     cardBgClass: 'from-[#9333ea] to-[#581c87]',
-    tags: ['grocery', 'milk', 'vegetables', 'medicine', 'राशन', 'दवाई', 'pharmacy', 'errands', 'delivery', 'kirana'],
+    tags: ['grocery', 'milk', 'vegetables', 'medicine', 'pharmacy', 'errands', 'delivery', 'kirana'],
     includes: [
       'Daily milk, fresh vegetables, and kirana grocery pickup',
       'Pharmacy medicine pickup with store bill receipt',

@@ -7,6 +7,8 @@ import type {
 import {
   HOME_SERVICES,
   SERVICE_CATEGORIES,
+  hasDevanagari,
+  stripHindiLabel,
 } from '../data/servicesData';
 import type { BookingPaymentStatus, BookingRecord } from './networkStore';
 
@@ -141,27 +143,46 @@ function writeJson<T>(key: string, value: T): void {
   }
 }
 
-export function getSeedCategories(): ServiceCategory[] {
-  return SERVICE_CATEGORIES.map((cat) => ({
+export function normalizeCategories(
+  categories: ServiceCategory[]
+): ServiceCategory[] {
+  return categories.map((cat) => ({
     ...cat,
+    name: stripHindiLabel(cat.name),
+    shortLabel: stripHindiLabel(cat.shortLabel),
+    ...(cat.description !== undefined
+      ? { description: stripHindiLabel(cat.description) }
+      : {}),
     isActive: cat.isActive ?? true,
   }));
 }
 
-export function getSeedServices(): HomeServiceItem[] {
-  return HOME_SERVICES.map((svc) => ({
+export function normalizeServices(
+  services: HomeServiceItem[]
+): HomeServiceItem[] {
+  return services.map((svc) => ({
     ...svc,
+    title: stripHindiLabel(svc.title),
+    tagline: stripHindiLabel(svc.tagline),
+    tags: Array.isArray(svc.tags)
+      ? svc.tags.filter((tag) => !hasDevanagari(tag))
+      : [],
     isActive: svc.isActive ?? true,
   }));
+}
+
+export function getSeedCategories(): ServiceCategory[] {
+  return normalizeCategories(SERVICE_CATEGORIES);
+}
+
+export function getSeedServices(): HomeServiceItem[] {
+  return normalizeServices(HOME_SERVICES);
 }
 
 export function loadCategories(): ServiceCategory[] {
   const stored = readJson<ServiceCategory[] | null>(CATEGORIES_KEY, null);
   if (stored && Array.isArray(stored) && stored.length > 0) {
-    return stored.map((cat) => ({
-      ...cat,
-      isActive: cat.isActive ?? true,
-    }));
+    return normalizeCategories(stored);
   }
   return getSeedCategories();
 }
@@ -173,10 +194,7 @@ export function saveCategories(categories: ServiceCategory[]): void {
 export function loadServices(): HomeServiceItem[] {
   const stored = readJson<HomeServiceItem[] | null>(SERVICES_KEY, null);
   if (stored && Array.isArray(stored) && stored.length > 0) {
-    return stored.map((svc) => ({
-      ...svc,
-      isActive: svc.isActive ?? true,
-    }));
+    return normalizeServices(stored);
   }
   return getSeedServices();
 }

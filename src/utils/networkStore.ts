@@ -1,5 +1,5 @@
 import { doCitiesMatch, getCityMatchScore } from '../data/indianCities';
-import type { CategoryId } from '../data/servicesData';
+import { stripHindiLabel, type CategoryId } from '../data/servicesData';
 import type { AuthenticatedRole, UserRole } from './authValidation';
 
 export interface SavedAddress {
@@ -528,16 +528,32 @@ export function saveAccounts(accounts: StoredAccount[]): void {
   writeJson(ACCOUNTS_KEY, accounts);
 }
 
+export function normalizeBookings(bookings: BookingRecord[]): BookingRecord[] {
+  return bookings.map((bk) => ({
+    ...bk,
+    serviceTitle: stripHindiLabel(bk.serviceTitle),
+    categoryName: stripHindiLabel(bk.categoryName),
+  }));
+}
+
 export function loadBookings(): BookingRecord[] {
-  return readJson<BookingRecord[]>(BOOKINGS_KEY, []);
+  return normalizeBookings(readJson<BookingRecord[]>(BOOKINGS_KEY, []));
 }
 
 export function saveBookings(bookings: BookingRecord[]): void {
   writeJson(BOOKINGS_KEY, bookings);
 }
 
+export function normalizeReviews(reviews: ReviewRecord[]): ReviewRecord[] {
+  return reviews.map((rev) => ({
+    ...rev,
+    serviceTitle: stripHindiLabel(rev.serviceTitle),
+    categoryName: stripHindiLabel(rev.categoryName),
+  }));
+}
+
 export function loadReviews(): ReviewRecord[] {
-  return readJson<ReviewRecord[]>(REVIEWS_KEY, []);
+  return normalizeReviews(readJson<ReviewRecord[]>(REVIEWS_KEY, []));
 }
 
 export function saveReviews(reviews: ReviewRecord[]): void {
