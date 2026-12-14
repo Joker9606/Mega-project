@@ -1939,7 +1939,7 @@ export function MyBookingsPage({
                       }
                       className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-all ${
                         isPastSlot
-                          ? 'border-slate-200/80 bg-slate-100/75 text-slate-400 opacity-55 cursor-not-allowed select-none'
+                          ? 'border-slate-200/80 bg-slate-100/85 text-slate-400 opacity-75 cursor-not-allowed select-none'
                           : isDisabled
                             ? 'border-slate-200 bg-slate-100 text-slate-400 opacity-75 cursor-not-allowed select-none'
                             : isSelected
@@ -1947,26 +1947,42 @@ export function MyBookingsPage({
                               : 'border-slate-200 bg-white hover:border-slate-300 cursor-pointer'
                       }`}
                     >
-                      <div className={isPastSlot ? 'blur-[0.9px]' : undefined}>
+                      <div
+                        style={
+                          isPastSlot ? { filter: 'blur(2px)' } : undefined
+                        }
+                        className={
+                          isPastSlot
+                            ? 'blur-[2px] opacity-60 select-none pointer-events-none'
+                            : undefined
+                        }
+                      >
                         <div
                           className={`text-xs sm:text-sm font-semibold ${
-                            isDisabled
-                              ? 'text-slate-400'
-                              : isSelected
-                                ? 'text-blue-700'
-                                : 'text-slate-900'
+                            isPastSlot
+                              ? 'text-slate-400 line-through decoration-slate-400/70'
+                              : isDisabled
+                                ? 'text-slate-400'
+                                : isSelected
+                                  ? 'text-blue-700'
+                                  : 'text-slate-900'
                           }`}
                         >
                           {slot.label}
                         </div>
                         <div className="text-[11px] text-slate-500">
                           {isPastSlot
-                            ? 'Time passed'
+                            ? slot.period
                             : isOutsideWorkerHours
                               ? 'Outside worker hours'
                               : slot.period}
                         </div>
                       </div>
+                      {isPastSlot ? (
+                        <span className="shrink-0 rounded-full bg-slate-200/90 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          Past
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}

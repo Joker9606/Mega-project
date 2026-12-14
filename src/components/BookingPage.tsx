@@ -949,7 +949,7 @@ export function BookingPage({
                           }
                           className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3 text-left transition-all ${
                             isPast
-                              ? 'border-slate-200/80 bg-slate-100/75 text-slate-400 opacity-55 cursor-not-allowed select-none'
+                              ? 'border-slate-200/80 bg-slate-100/85 text-slate-400 opacity-75 cursor-not-allowed select-none'
                               : isDisabled
                                 ? 'border-slate-200 bg-slate-100/80 text-slate-400 opacity-75 cursor-not-allowed select-none'
                                 : isSelected
@@ -957,34 +957,53 @@ export function BookingPage({
                                   : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70 cursor-pointer'
                           }`}
                         >
-                          <div className={isPast ? 'blur-[0.9px]' : undefined}>
+                          <div
+                            style={isPast ? { filter: 'blur(2px)' } : undefined}
+                            className={
+                              isPast
+                                ? 'blur-[2px] opacity-60 select-none pointer-events-none'
+                                : undefined
+                            }
+                          >
                             <div
                               className={`text-xs sm:text-sm font-semibold ${
-                                isDisabled
-                                  ? 'text-slate-400'
-                                  : isSelected
-                                    ? 'text-blue-700'
-                                    : 'text-slate-900'
+                                isPast
+                                  ? 'text-slate-400 line-through decoration-slate-400/70'
+                                  : isDisabled
+                                    ? 'text-slate-400'
+                                    : isSelected
+                                      ? 'text-blue-700'
+                                      : 'text-slate-900'
                               }`}
                             >
                               {slot.label}
                             </div>
                             <div className="text-[11px] sm:text-xs text-slate-500">
-                              {isDisabled ? slotStatus.reason : slot.period}
+                              {isPast
+                                ? slot.period
+                                : isDisabled
+                                  ? slotStatus.reason
+                                  : slot.period}
                             </div>
                           </div>
-                          <span
-                            aria-hidden="true"
-                            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
-                              isDisabled
-                                ? 'border-slate-200 bg-slate-100 text-transparent'
-                                : isSelected
-                                  ? 'border-blue-600 bg-blue-600 text-white'
-                                  : 'border-slate-300 bg-white text-transparent'
-                            }`}
-                          >
-                            ✓
-                          </span>
+                          {isPast ? (
+                            <span className="shrink-0 rounded-full bg-slate-200/90 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                              Past
+                            </span>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
+                                isDisabled
+                                  ? 'border-slate-200 bg-slate-100 text-transparent'
+                                  : isSelected
+                                    ? 'border-blue-600 bg-blue-600 text-white'
+                                    : 'border-slate-300 bg-white text-transparent'
+                              }`}
+                            >
+                              ✓
+                            </span>
+                          )}
                         </button>
                       );
                     })}
