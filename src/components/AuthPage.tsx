@@ -1,5 +1,4 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { DEFAULT_INDIAN_CITY } from '../data/indianCities';
 import {
   SERVICE_CATEGORIES,
   type CategoryId,
@@ -78,7 +77,7 @@ const INITIAL_CONSUMER: RegisterConsumerValues = {
   name: '',
   phone: '',
   email: '',
-  city: DEFAULT_INDIAN_CITY,
+  city: '',
   address: '',
   password: '',
 };
@@ -87,7 +86,7 @@ const INITIAL_WORKER: RegisterWorkerValues = {
   name: '',
   phone: '',
   email: '',
-  city: DEFAULT_INDIAN_CITY,
+  city: '',
   serviceCategories: [],
   serviceType: '',
   aadhaar: '',
@@ -1296,6 +1295,7 @@ export function AuthPage({
                         onChange={handleCityChange}
                         variant="form"
                         hasError={Boolean(errors.city)}
+                        placeholder="Select city"
                       />
                     </FieldWrapper>
 

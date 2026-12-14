@@ -48,7 +48,7 @@ export function CitySelector({
   onChange,
   variant = 'hero',
   hasError = false,
-  placeholder = 'Select your city in India',
+  placeholder = 'Select city',
 }: CitySelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');

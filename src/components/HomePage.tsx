@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import { SITE_CONFIG } from '../config/site';
-import { DEFAULT_INDIAN_CITY } from '../data/indianCities';
 import {
   HOME_SERVICES,
   PROMO_HIGHLIGHTS,
@@ -132,7 +131,7 @@ export function HomePage({
   onOpenInfoDialog,
 }: HomePageProps) {
   const [selectedCity, setSelectedCity] = useState<string>(
-    user.city || DEFAULT_INDIAN_CITY
+    user.city && user.city !== 'All Cities' ? user.city : ''
   );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>(
@@ -616,7 +615,7 @@ export function HomePage({
         {/* Hero Centerpiece: Breadcrumb, Headline, All-India City Selector + Search */}
         <div className="relative z-30 mx-auto max-w-4xl px-4 sm:px-6 pt-6 sm:pt-14 text-center">
           <p className="text-xs sm:text-sm font-medium text-white/75 tracking-wide">
-            Home / <span className="text-white">{selectedCity}</span>
+            Home / <span className="text-white">{selectedCity || 'Select city'}</span>
           </p>
 
           <h1 className="mt-2.5 sm:mt-3 font-display text-2xl xs:text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
@@ -912,7 +911,14 @@ export function HomePage({
               </h2>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
                 Showing {displayedServices.length} of {activeServices.length}{' '}
-                services in <strong className="text-slate-900">{selectedCity}</strong>{' '}
+                {selectedCity ? (
+                  <>
+                    services in{' '}
+                    <strong className="text-slate-900">{selectedCity}</strong>
+                  </>
+                ) : (
+                  'services — select a city above'
+                )}{' '}
                 ·{' '}
                 {totalCityWorkers > 0 ? (
                   <span className="font-semibold text-emerald-700">
@@ -1143,7 +1149,9 @@ export function HomePage({
             <div className="mt-6 sm:mt-8 rounded-2xl border border-dashed border-slate-300 bg-white p-6 sm:p-10 text-center">
               <p className="font-display text-base sm:text-lg font-bold text-slate-900">
                 {availabilityFilter === 'available-only' && totalCityWorkers === 0
-                  ? `No worker available in ${selectedCity}`
+                  ? selectedCity
+                    ? `No worker available in ${selectedCity}`
+                    : 'Please select a city above'
                   : `No services match your current filters${
                       searchQuery.trim() ? ` for "${searchQuery.trim()}"` : ''
                     }`}
