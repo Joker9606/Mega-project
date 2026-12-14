@@ -523,11 +523,14 @@ export function HomePage({
         customerPhone={account?.phone}
         customerEmail={account?.email}
         availableWorkers={availableForSelected}
+        allWorkers={workers}
+        requireWorkerApproval={requireWorkerApproval}
         initialWorkerId={selectedWorkerForBooking.id}
         bookings={bookings}
         reviews={visibleReviews}
         savedAddresses={savedAddresses}
         bookingsCount={userBookings.length}
+        onCityChange={setSelectedCity}
         onBack={() => {
           setSelectedWorkerForBooking(null);
           setSelectedService(null);
