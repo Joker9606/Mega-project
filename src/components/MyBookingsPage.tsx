@@ -1657,7 +1657,8 @@ export function MyBookingsPage({
                           Raise Complaint
                         </button>
                       ) : null}
-                      {user.role === 'consumer' ? (
+                      {user.role === 'consumer' &&
+                      selectedBooking.status === 'Completed' ? (
                         <button
                           type="button"
                           onClick={() => {

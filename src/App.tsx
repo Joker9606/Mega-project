@@ -54,6 +54,7 @@ import {
   formatReadableDate,
   getBookingTimingInfo,
 } from './utils/bookingSchedule';
+import { hasCompletedServiceWithWorker } from './utils/support';
 import {
   type ActionResult,
   type ContactInfoUpdate,
@@ -1262,12 +1263,27 @@ export default function App() {
     return true;
   };
 
-  const handleCreateSupportTicket = (newTicket: SupportTicketRecord) => {
+  const handleCreateSupportTicket = (newTicket: SupportTicketRecord): boolean => {
+    if (newTicket.type === 'report_worker') {
+      if (
+        !currentUser ||
+        currentUser.role !== 'consumer' ||
+        !newTicket.reportedWorkerId ||
+        !hasCompletedServiceWithWorker(
+          bookingsRef.current,
+          newTicket.reportedWorkerId,
+          currentUser
+        )
+      ) {
+        return false;
+      }
+    }
     const next = [newTicket, ...supportTicketsRef.current];
     commitSupportTickets(next);
     void saveSupportTicketToFirestore(newTicket).catch((err) =>
       reportFirestoreError('tickets:create', err)
     );
+    return true;
   };
 
   const handleAddSupportFollowUp = (

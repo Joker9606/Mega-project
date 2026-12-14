@@ -115,7 +115,7 @@ interface WorkerDashboardPageProps {
   onUpdateBookingEarnings: (bookingId: string, earningsAmount: number) => void;
   onCancelBooking: (bookingId: string, reason: string) => boolean;
   onReplyToReview: (reviewId: string, replyText: string) => boolean;
-  onCreateSupportTicket: (ticket: SupportTicketRecord) => void;
+  onCreateSupportTicket: (ticket: SupportTicketRecord) => boolean;
   onAddSupportFollowUp: (ticketId: string, message: string) => boolean;
   onUpdateSupportTicketStatus: (
     ticketId: string,

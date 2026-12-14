@@ -101,7 +101,7 @@ export const HELP_FAQ_ITEMS: {
     id: 'faq-complaints-vs-reports',
     question: 'Should I use Raise a Complaint or Report a Worker?',
     answer:
-      'Use Raise a Complaint for service quality, delays, incomplete work, or booking disputes. Use Report a Worker if you experienced unsafe conduct, harassment, property damage, a fake profile, or repeated no-shows.',
+      'Use Raise a Complaint for service quality, delays, incomplete work, or booking disputes. Use Report a Worker after completing a service booking with a worker if you experienced unsafe conduct, harassment, property damage, a fake profile, or repeated no-shows.',
   },
   {
     id: 'faq-emergency',
@@ -214,12 +214,50 @@ export function generateTicketId(type: SupportTicketType): string {
   return `${prefix}-${timePart}${randPart}`;
 }
 
+export function isCompletedConsumerBookingForUser(
+  booking: BookingRecord,
+  user: {
+    id?: string;
+    identifier?: string;
+    role?: AuthenticatedRole;
+  }
+): boolean {
+  if (user.role && user.role !== 'consumer') return false;
+  if (booking.status !== 'Completed') return false;
+  if (user.id && booking.workerId === user.id) return false;
+  const matchesIdentifier =
+    Boolean(user.identifier) && booking.customerIdentifier === user.identifier;
+  const matchesCustomerId =
+    Boolean(user.id) && booking.customerId === user.id;
+  return matchesIdentifier || matchesCustomerId;
+}
+
+export function hasCompletedServiceWithWorker(
+  bookings: BookingRecord[],
+  workerId: string,
+  user: {
+    id?: string;
+    identifier?: string;
+    role?: AuthenticatedRole;
+  }
+): boolean {
+  const trimmedWorkerId = workerId.trim();
+  if (!trimmedWorkerId) return false;
+  return bookings.some(
+    (bk) =>
+      bk.workerId === trimmedWorkerId &&
+      isCompletedConsumerBookingForUser(bk, user)
+  );
+}
+
 export function validateSupportSubmission(
   values: SupportFormValues,
   todayIso: string,
   options?: {
     userRole?: AuthenticatedRole;
     bookings?: BookingRecord[];
+    userId?: string;
+    userIdentifier?: string;
   }
 ): SupportFormErrors {
   const errors: SupportFormErrors = {};
@@ -286,8 +324,42 @@ export function validateSupportSubmission(
   }
 
   if (values.type === 'report_worker') {
-    if (!values.reportedWorkerId.trim()) {
-      errors.reportedWorkerId = 'Please select the registered worker to report.';
+    const workerId = values.reportedWorkerId.trim();
+    if (options?.userRole && options.userRole !== 'consumer') {
+      errors.reportedWorkerId =
+        'Only users who have taken a completed service can report a worker.';
+    } else if (!workerId) {
+      errors.reportedWorkerId =
+        'Please select a worker you have taken a service from.';
+    } else if (options?.bookings) {
+      const userContext = {
+        id: options.userId,
+        identifier: options.userIdentifier,
+        role: options.userRole,
+      };
+      const hasTakenService =
+        options.userId || options.userIdentifier
+          ? hasCompletedServiceWithWorker(options.bookings, workerId, userContext)
+          : options.bookings.some(
+              (bk) => bk.workerId === workerId && bk.status === 'Completed'
+            );
+
+      if (!hasTakenService) {
+        errors.reportedWorkerId =
+          'You can only report a worker after taking a completed service from them.';
+      } else if (values.bookingId.trim()) {
+        const matchedBooking = options.bookings.find(
+          (bk) => bk.id === values.bookingId.trim()
+        );
+        if (
+          !matchedBooking ||
+          matchedBooking.status !== 'Completed' ||
+          matchedBooking.workerId !== workerId
+        ) {
+          errors.bookingId =
+            'Only a completed booking with the selected worker can be linked to this report.';
+        }
+      }
     }
     if (!values.goodFaithConfirmed) {
       errors.goodFaithConfirmed =

@@ -24,6 +24,7 @@ import {
   WORKER_REPORT_REASONS,
   formatSupportTimestamp,
   generateTicketId,
+  isCompletedConsumerBookingForUser,
   validateSupportSubmission,
   type SupportFormErrors,
   type SupportFormValues,
@@ -48,7 +49,7 @@ interface HelpSupportPageProps {
   onOpenReviews?: () => void;
   onOpenProfile?: () => void;
   onLogout: () => void;
-  onCreateTicket: (ticket: SupportTicketRecord) => void;
+  onCreateTicket: (ticket: SupportTicketRecord) => boolean;
   onAddFollowUp: (ticketId: string, message: string) => boolean;
   onUpdateTicketStatus: (
     ticketId: string,
@@ -188,7 +189,11 @@ export function HelpSupportPage({
     if (user.role === 'worker') {
       return bookings.filter((bk) => bk.workerId === user.id);
     }
-    return bookings.filter((bk) => bk.customerIdentifier === user.identifier);
+    return bookings.filter(
+      (bk) =>
+        bk.customerIdentifier === user.identifier ||
+        (Boolean(bk.customerId) && bk.customerId === user.id)
+    );
   }, [bookings, user.id, user.identifier, user.role]);
 
   const completedWorkerBookings = useMemo(
@@ -196,13 +201,19 @@ export function HelpSupportPage({
     [userBookings]
   );
 
+  const completedServiceBookings = useMemo(() => {
+    if (user.role !== 'consumer') return [];
+    return bookings.filter((bk) => isCompletedConsumerBookingForUser(bk, user));
+  }, [bookings, user]);
+
   const initialMatchedBooking = useMemo(
     () => userBookings.find((bk) => bk.id === initialBookingId) ?? null,
     [initialBookingId, userBookings]
   );
 
-  // Merge registered workers + any worker referenced in user's bookings (excluding self)
+  // Only workers from whom the user has taken a completed service (excluding self)
   const reportableWorkers = useMemo(() => {
+    if (user.role !== 'consumer') return [];
     const map = new Map<
       string,
       { id: string; name: string; city: string; categories: string }
@@ -210,34 +221,27 @@ export function HelpSupportPage({
     const categoryLookup = Object.fromEntries(
       SERVICE_CATEGORIES.map((c) => [c.id, c.name])
     ) as Record<CategoryId, string>;
+    const workerLookup = new Map(workers.map((w) => [w.id, w]));
 
-    for (const w of workers) {
-      if (w.id === user.id) continue;
-      map.set(w.id, {
-        id: w.id,
-        name: w.name,
-        city: w.city,
-        categories: w.serviceCategoryIds
-          .map((id) => categoryLookup[id] ?? id)
-          .join(', '),
+    for (const bk of completedServiceBookings) {
+      if (bk.workerId === user.id || map.has(bk.workerId)) continue;
+      const registeredWorker = workerLookup.get(bk.workerId);
+      map.set(bk.workerId, {
+        id: bk.workerId,
+        name: registeredWorker?.name ?? bk.workerName,
+        city: registeredWorker?.city ?? bk.city,
+        categories: registeredWorker
+          ? registeredWorker.serviceCategoryIds
+              .map((id) => categoryLookup[id] ?? id)
+              .join(', ')
+          : bk.categoryName,
       });
-    }
-
-    for (const bk of userBookings) {
-      if (bk.workerId !== user.id && !map.has(bk.workerId)) {
-        map.set(bk.workerId, {
-          id: bk.workerId,
-          name: bk.workerName,
-          city: bk.city,
-          categories: bk.categoryName,
-        });
-      }
     }
 
     return Array.from(map.values()).sort((a, b) =>
       a.name.localeCompare(b.name)
     );
-  }, [user.id, userBookings, workers]);
+  }, [completedServiceBookings, user.id, user.role, workers]);
 
   const buildInitialForm = (tab: HelpSupportTab): SupportFormValues => {
     const type: SupportTicketType =
@@ -249,18 +253,27 @@ export function HelpSupportPage({
           ? COMPLAINT_CATEGORIES[0]
           : WORKER_REPORT_REASONS[0].label;
 
-    const resolvedWorkerId =
+    const candidateWorkerId =
       initialWorkerId ||
       (initialMatchedBooking && initialMatchedBooking.workerId !== user.id
         ? initialMatchedBooking.workerId
         : '');
+    const resolvedWorkerId = reportableWorkers.some(
+      (w) => w.id === candidateWorkerId
+    )
+      ? candidateWorkerId
+      : '';
 
     const resolvedBookingId =
       type === 'complaint' &&
       user.role === 'worker' &&
       initialMatchedBooking?.status !== 'Completed'
         ? ''
-        : initialMatchedBooking?.id ?? '';
+        : type === 'report_worker' &&
+            (!initialMatchedBooking ||
+              !isCompletedConsumerBookingForUser(initialMatchedBooking, user))
+          ? ''
+          : initialMatchedBooking?.id ?? '';
 
     return {
       type,
@@ -404,9 +417,15 @@ export function HelpSupportPage({
 
       setFormValues((prev) => {
         const keepBooking =
-          nextType !== 'complaint' ||
-          user.role !== 'worker' ||
-          completedWorkerBookings.some((bk) => bk.id === prev.bookingId);
+          nextType === 'complaint' && user.role === 'worker'
+            ? completedWorkerBookings.some((bk) => bk.id === prev.bookingId)
+            : nextType === 'report_worker'
+              ? completedServiceBookings.some((bk) => bk.id === prev.bookingId)
+              : true;
+        const keepWorker =
+          nextType === 'report_worker'
+            ? reportableWorkers.some((w) => w.id === prev.reportedWorkerId)
+            : true;
         return {
           ...prev,
           type: nextType,
@@ -416,6 +435,7 @@ export function HelpSupportPage({
               ? WORKER_REPORT_REASONS[0].suggestedPriority
               : 'Normal',
           bookingId: keepBooking ? prev.bookingId : '',
+          reportedWorkerId: keepWorker ? prev.reportedWorkerId : '',
           goodFaithConfirmed: false,
         };
       });
@@ -423,19 +443,24 @@ export function HelpSupportPage({
   };
 
   const handleBookingChange = (bookingId: string) => {
-    const match = userBookings.find((bk) => bk.id === bookingId);
+    const sourceBookings =
+      activeTab === 'report_worker' ? completedServiceBookings : userBookings;
+    const match = sourceBookings.find((bk) => bk.id === bookingId);
     setFormValues((prev) => ({
       ...prev,
       bookingId,
       incidentDate: match?.date && match.date <= todayIso ? match.date : prev.incidentDate,
       reportedWorkerId:
-        match && match.workerId !== user.id
+        match &&
+        match.workerId !== user.id &&
+        reportableWorkers.some((w) => w.id === match.workerId)
           ? match.workerId
           : prev.reportedWorkerId,
     }));
     setFormErrors((prev) => ({
       ...prev,
       bookingId: undefined,
+      reportedWorkerId: undefined,
     }));
   };
 
@@ -444,12 +469,17 @@ export function HelpSupportPage({
     const errors = validateSupportSubmission(formValues, todayIso, {
       userRole: user.role,
       bookings: userBookings,
+      userId: user.id,
+      userIdentifier: user.identifier,
     });
     setFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
     const matchedBooking = formValues.bookingId
-      ? userBookings.find((bk) => bk.id === formValues.bookingId)
+      ? (formValues.type === 'report_worker'
+          ? completedServiceBookings
+          : userBookings
+        ).find((bk) => bk.id === formValues.bookingId)
       : undefined;
     const matchedWorker = formValues.reportedWorkerId
       ? reportableWorkers.find((w) => w.id === formValues.reportedWorkerId)
@@ -503,7 +533,15 @@ export function HelpSupportPage({
       createdAt: nowIso,
     };
 
-    onCreateTicket(newTicket);
+    const created = onCreateTicket(newTicket);
+    if (!created) {
+      setActionToast({
+        tone: 'error',
+        message:
+          'You can only report a worker after taking a completed service from them.',
+      });
+      return;
+    }
 
     const typeLabel = TICKET_TYPE_META[formValues.type].shortLabel;
     setActionToast({
@@ -556,17 +594,19 @@ export function HelpSupportPage({
     }
   };
 
-  // Bookings relevant to the currently selected worker (for Report Workers tab)
+  // Completed bookings relevant to the currently selected worker (for Report Workers tab)
   const bookingsForSelectedWorker = useMemo(() => {
-    if (!formValues.reportedWorkerId) return userBookings;
-    return userBookings.filter(
+    if (!formValues.reportedWorkerId) return completedServiceBookings;
+    return completedServiceBookings.filter(
       (bk) => bk.workerId === formValues.reportedWorkerId
     );
-  }, [formValues.reportedWorkerId, userBookings]);
+  }, [completedServiceBookings, formValues.reportedWorkerId]);
 
   const isWorkerComplaint = user.role === 'worker' && activeTab === 'complaint';
   const isWorkerComplaintBlocked =
     isWorkerComplaint && completedWorkerBookings.length === 0;
+  const isReportWorkerBlocked =
+    activeTab === 'report_worker' && reportableWorkers.length === 0;
   const complaintBookingOptions = isWorkerComplaint
     ? completedWorkerBookings
     : activeTab === 'report_worker'
@@ -784,7 +824,7 @@ export function HelpSupportPage({
                     ? 'Need help with your account, city availability, or an existing booking? Send us a support inquiry.'
                     : activeTab === 'complaint'
                       ? 'Share details about service quality, scheduling disputes, or unfulfilled commitments so we can review and follow up.'
-                      : 'Report safety concerns, misconduct, no-shows, property damage, or misleading worker profiles.'}
+                      : 'Report safety concerns, misconduct, property damage, or misleading profiles for workers you have taken a completed service from.'}
                 </p>
               </div>
 
@@ -836,7 +876,7 @@ export function HelpSupportPage({
                               reportedWorkerId: nextWorkerId,
                               bookingId:
                                 prev.bookingId &&
-                                userBookings.some(
+                                completedServiceBookings.some(
                                   (bk) =>
                                     bk.id === prev.bookingId &&
                                     bk.workerId === nextWorkerId
@@ -882,13 +922,16 @@ export function HelpSupportPage({
                         ) : null}
                       </>
                     ) : (
-                      <div className="rounded-xl border border-dashed border-rose-300 bg-white p-4 text-xs text-slate-600">
+                      <div
+                        role="status"
+                        className="rounded-xl border border-dashed border-rose-300 bg-white p-4 text-xs text-slate-700"
+                      >
                         <strong className="text-slate-900">
-                          No registered workers found yet.
+                          Service required before reporting:
                         </strong>{' '}
-                        Only real registered worker accounts can be reported on
-                        this platform. Once a worker is registered or booked,
-                        you can select them here.
+                        {user.role === 'worker'
+                          ? 'Only residents who have taken a completed service from a worker can submit a worker report.'
+                          : 'You cannot report a worker unless you have taken a completed service from them. Once one of your bookings is marked Completed, that worker can be selected here.'}
                       </div>
                     )}
                   </div>
@@ -1005,7 +1048,7 @@ export function HelpSupportPage({
                     <select
                       id="support-booking"
                       value={formValues.bookingId}
-                      disabled={isWorkerComplaintBlocked}
+                      disabled={isWorkerComplaintBlocked || isReportWorkerBlocked}
                       onChange={(e) => handleBookingChange(e.target.value)}
                       className={getInputClasses(Boolean(formErrors.bookingId))}
                     >
@@ -1014,7 +1057,9 @@ export function HelpSupportPage({
                           ? completedWorkerBookings.length > 0
                             ? '-- Select a completed job --'
                             : '-- No completed jobs available --'
-                          : '-- No specific booking selected --'}
+                          : isReportWorkerBlocked
+                            ? '-- No completed services available --'
+                            : '-- No specific booking selected --'}
                       </option>
                       {complaintBookingOptions.map((bk) => (
                         <option key={bk.id} value={bk.id}>
@@ -1686,13 +1731,15 @@ export function HelpSupportPage({
                       >
                         Raise Complaint
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => switchTab('report_worker')}
-                        className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs sm:text-sm font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                      >
-                        Report Worker
-                      </button>
+                      {reportableWorkers.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => switchTab('report_worker')}
+                          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs sm:text-sm font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          Report Worker
+                        </button>
+                      ) : null}
                     </>
                   ) : (
                     <button

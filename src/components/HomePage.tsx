@@ -80,7 +80,7 @@ interface HomePageProps {
   ) => boolean;
   onSubmitReview: (input: ReviewSubmissionInput) => boolean;
   onReplyToReview: (reviewId: string, replyText: string) => boolean;
-  onCreateSupportTicket: (ticket: SupportTicketRecord) => void;
+  onCreateSupportTicket: (ticket: SupportTicketRecord) => boolean;
   onAddSupportFollowUp: (ticketId: string, message: string) => boolean;
   onUpdateSupportTicketStatus: (
     ticketId: string,

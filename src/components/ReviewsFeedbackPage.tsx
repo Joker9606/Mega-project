@@ -15,6 +15,7 @@ import {
   getReviewForBooking,
   getWorkerRatingSummary,
 } from '../utils/reviews';
+import { isCompletedConsumerBookingForUser } from '../utils/support';
 import type { AuthenticatedUser } from './AuthPage';
 import { AppHeader } from './AppHeader';
 import { FeedbackCard } from './FeedbackCard';
@@ -85,14 +86,18 @@ export function ReviewsFeedbackPage({
 
   const displayName = user.name || user.identifier;
 
-  // Completed consumer bookings eligible to rate/review
+  // Completed consumer bookings eligible to rate/review or report workers
   const completedConsumerBookings = useMemo(() => {
     if (user.role !== 'consumer') return [];
-    return bookings.filter(
-      (bk) =>
-        bk.customerIdentifier === user.identifier && bk.status === 'Completed'
+    return bookings.filter((bk) =>
+      isCompletedConsumerBookingForUser(bk, user)
     );
-  }, [bookings, user.identifier, user.role]);
+  }, [bookings, user]);
+
+  const servicedWorkerIds = useMemo(
+    () => new Set(completedConsumerBookings.map((bk) => bk.workerId)),
+    [completedConsumerBookings]
+  );
 
   const unreviewedBookings = useMemo(
     () =>
@@ -820,7 +825,10 @@ export function ReviewsFeedbackPage({
                     {worker.serviceDetails || 'Local neighborhood worker'}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {onOpenHelpSupport && worker.id !== user.id ? (
+                    {onOpenHelpSupport &&
+                    user.role === 'consumer' &&
+                    worker.id !== user.id &&
+                    servicedWorkerIds.has(worker.id) ? (
                       <button
                         type="button"
                         onClick={() =>
@@ -893,7 +901,10 @@ export function ReviewsFeedbackPage({
           bookings={bookings}
           reviews={reviews}
           onReportWorker={
-            onOpenHelpSupport && profileModalWorker.id !== user.id
+            onOpenHelpSupport &&
+            user.role === 'consumer' &&
+            profileModalWorker.id !== user.id &&
+            servicedWorkerIds.has(profileModalWorker.id)
               ? (w) => {
                   setProfileModalWorker(null);
                   onOpenHelpSupport({
