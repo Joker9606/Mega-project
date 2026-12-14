@@ -1718,7 +1718,7 @@ export function UserProfilePage({
                     id="new-password"
                     label="New Password"
                     value={newPassword}
-                    placeholder="More than 8 chars (letters & numbers)"
+                    placeholder="Combine letters and numbers"
                     autoComplete="new-password"
                     error={passwordErrors.next}
                     show={showNewPw}

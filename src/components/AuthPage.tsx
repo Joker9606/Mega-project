@@ -340,10 +340,7 @@ export function AuthPage({
       case 'identifier':
         return validateLoginIdentifier(value);
       case 'password':
-        if (
-          mode === 'login' &&
-          isReservedPlatformEmail(loginForm.identifier)
-        ) {
+        if (mode === 'login') {
           return value ? undefined : 'Password is required.';
         }
         return validatePassword(value);
@@ -549,11 +546,7 @@ export function AuthPage({
 
     if (mode === 'login') {
       const idErr = validateLoginIdentifier(loginForm.identifier);
-      const pwErr = isReservedPlatformEmail(loginForm.identifier)
-        ? loginForm.password
-          ? undefined
-          : 'Password is required.'
-        : validatePassword(loginForm.password);
+      const pwErr = loginForm.password ? undefined : 'Password is required.';
       if (idErr) nextErrors.identifier = idErr;
       if (pwErr) nextErrors.password = pwErr;
 
@@ -1453,7 +1446,7 @@ export function AuthPage({
                       <PasswordInput
                         id="register-password"
                         value={activePassword}
-                        placeholder="More than 8 chars (letters & numbers)"
+                        placeholder="Create a password"
                         autoComplete="new-password"
                         hasError={Boolean(errors.password)}
                         showPassword={showPassword}

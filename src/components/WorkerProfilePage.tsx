@@ -2719,7 +2719,7 @@ export function WorkerProfilePage({
                             }));
                           }
                         }}
-                        placeholder="More than 8 chars (letters & numbers)"
+                        placeholder="Combine letters and numbers"
                         autoComplete="new-password"
                         className={getInputClasses(
                           Boolean(passwordErrors.next),
