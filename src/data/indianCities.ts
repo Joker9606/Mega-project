@@ -425,7 +425,7 @@ export function parseCityLabel(label: string): ParsedCityLabel {
 
 /**
  * Scores how closely two city/PIN-code labels match:
- * 3 = exact string match, 2 = same 6-digit PIN, 1 = same district & state, 0 = no match.
+ * 3 = exact string match, 2 = same 6-digit PIN, 1 = same city/district & state (when neither specifies a PIN), 0 = no match.
  */
 export function getCityMatchScore(cityA: string, cityB: string): number {
   const aRaw = cityA.trim();
@@ -436,8 +436,9 @@ export function getCityMatchScore(cityA: string, cityB: string): number {
   const a = parseCityLabel(aRaw);
   const b = parseCityLabel(bRaw);
 
-  if (a.pincode && b.pincode && a.pincode === b.pincode) {
-    return 2;
+  // Enforce strict postal-code matching whenever either location has a 6-digit PIN
+  if (a.pincode || b.pincode) {
+    return a.pincode && b.pincode && a.pincode === b.pincode ? 2 : 0;
   }
 
   const aState = normalizeStateToken(a.state);

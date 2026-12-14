@@ -5,6 +5,7 @@ import {
   INDIAN_CITIES,
   parseCityLabel,
 } from '../data/indianCities';
+import { searchIndianPincodeDirectory } from '../utils/pincodeLookup';
 import type { HomeServiceItem, ServiceCategory } from '../data/servicesData';
 import {
   TIME_SLOT_OPTIONS,
@@ -75,6 +76,18 @@ function detectCityFromLocationInput(
   const parsedCurrent = parseCityLabel(currentCity);
   const currentCityName = parsedCurrent.locality.toLowerCase();
   const currentDistrictName = parsedCurrent.district.toLowerCase();
+
+  const pinMatch = trimmed.match(/\b([1-9]\d{5})\b/);
+  if (pinMatch) {
+    const detectedPin = pinMatch[1];
+    if (parsedCurrent.pincode === detectedPin) {
+      return null;
+    }
+    const dirMatches = searchIndianPincodeDirectory(detectedPin, 1).cities;
+    if (dirMatches.length > 0) {
+      return formatIndianCity(dirMatches[0]);
+    }
+  }
 
   for (const entry of INDIAN_CITIES) {
     const label = formatIndianCity(entry);
