@@ -1,3 +1,4 @@
+import { doCitiesMatch, getCityMatchScore } from '../data/indianCities';
 import type { CategoryId } from '../data/servicesData';
 import type { AuthenticatedRole, UserRole } from './authValidation';
 
@@ -245,8 +246,6 @@ export interface BookingRecord {
   couponCode?: string;
   discountAmount?: number;
   platformFeeAmount?: number;
-  commissionRate?: number;
-  commissionAmount?: number;
   paymentStatus?: BookingPaymentStatus;
   paymentMethod?: string;
   paidAt?: string;
@@ -704,13 +703,18 @@ export function getAvailableWorkersForService(
   categoryId: CategoryId,
   requireWorkerApproval = false
 ): WorkerProfile[] {
-  return workers.filter(
-    (worker) =>
-      worker.isAvailable &&
-      isWorkerPubliclyVisible(worker, requireWorkerApproval) &&
-      worker.city === city &&
-      worker.serviceCategoryIds.includes(categoryId)
-  );
+  return workers
+    .filter(
+      (worker) =>
+        worker.isAvailable &&
+        isWorkerPubliclyVisible(worker, requireWorkerApproval) &&
+        doCitiesMatch(worker.city, city) &&
+        worker.serviceCategoryIds.includes(categoryId)
+    )
+    .sort(
+      (a, b) =>
+        getCityMatchScore(b.city, city) - getCityMatchScore(a.city, city)
+    );
 }
 
 /**

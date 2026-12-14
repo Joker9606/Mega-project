@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { formatIndianCity, INDIAN_CITIES } from '../data/indianCities';
+import {
+  doCitiesMatch,
+  formatIndianCity,
+  INDIAN_CITIES,
+  parseCityLabel,
+} from '../data/indianCities';
 import type { HomeServiceItem, ServiceCategory } from '../data/servicesData';
 import {
   TIME_SLOT_OPTIONS,
@@ -67,7 +72,9 @@ function detectCityFromLocationInput(
   if (trimmed.length < 3) return null;
 
   const lowerFull = trimmed.toLowerCase();
-  const currentCityName = currentCity.split(',')[0]?.trim().toLowerCase() ?? '';
+  const parsedCurrent = parseCityLabel(currentCity);
+  const currentCityName = parsedCurrent.locality.toLowerCase();
+  const currentDistrictName = parsedCurrent.district.toLowerCase();
 
   for (const entry of INDIAN_CITIES) {
     const label = formatIndianCity(entry);
@@ -81,7 +88,10 @@ function detectCityFromLocationInput(
     .map((seg) => seg.trim().toLowerCase())
     .filter((seg) => seg.length >= 3);
 
-  if (currentCityName && segments.includes(currentCityName)) {
+  if (
+    (currentCityName && segments.includes(currentCityName)) ||
+    (currentDistrictName && segments.includes(currentDistrictName))
+  ) {
     return null;
   }
 
@@ -98,9 +108,15 @@ function detectCityFromLocationInput(
   }
 
   const currentEscaped = currentCityName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const currentDistrictEscaped = currentDistrictName.replace(
+    /[.*+?^${}()|[\]\\]/g,
+    '\\$&'
+  );
   if (
-    currentCityName &&
-    new RegExp(`\\b${currentEscaped}\\b`, 'i').test(lowerFull)
+    (currentCityName &&
+      new RegExp(`\\b${currentEscaped}\\b`, 'i').test(lowerFull)) ||
+    (currentDistrictName &&
+      new RegExp(`\\b${currentDistrictEscaped}\\b`, 'i').test(lowerFull))
   ) {
     return null;
   }
@@ -252,8 +268,8 @@ export function BookingPage({
 
   const [serviceLocation, setServiceLocation] = useState<string>(() => {
     const initialDefault =
-      savedAddresses.find((a) => a.city === city && a.isDefault) ??
-      savedAddresses.find((a) => a.city === city) ??
+      savedAddresses.find((a) => doCitiesMatch(a.city, city) && a.isDefault) ??
+      savedAddresses.find((a) => doCitiesMatch(a.city, city)) ??
       null;
     return initialDefault?.addressLine ?? '';
   });
@@ -270,7 +286,7 @@ export function BookingPage({
     if (activeCity === city) {
       return availableWorkers;
     }
-    return availableWorkers.filter((w) => w.city === activeCity);
+    return availableWorkers.filter((w) => doCitiesMatch(w.city, activeCity));
   }, [
     activeCity,
     allWorkers,
@@ -338,7 +354,7 @@ export function BookingPage({
         worker.workerApprovalStatus === 'Rejected' ||
         (requireWorkerApproval && worker.workerApprovalStatus !== 'Approved') ||
         !worker.serviceCategoryIds.includes(service.categoryId) ||
-        worker.city === activeCity
+        doCitiesMatch(worker.city, activeCity)
       ) {
         continue;
       }
@@ -534,12 +550,12 @@ export function BookingPage({
     let nextLocation = serviceLocation;
     if (!preserveTypedLocation) {
       const nextCityDefault =
-        savedAddresses.find((a) => a.city === nextCity && a.isDefault) ??
-        savedAddresses.find((a) => a.city === nextCity) ??
+        savedAddresses.find((a) => doCitiesMatch(a.city, nextCity) && a.isDefault) ??
+        savedAddresses.find((a) => doCitiesMatch(a.city, nextCity)) ??
         null;
       const matchedPrevSaved = savedAddresses.some(
         (a) =>
-          a.city === activeCity &&
+          doCitiesMatch(a.city, activeCity) &&
           a.addressLine.trim().toLowerCase() ===
             serviceLocation.trim().toLowerCase()
       );
@@ -557,7 +573,7 @@ export function BookingPage({
             service.categoryId,
             requireWorkerApproval
           )
-        : availableWorkers.filter((w) => w.city === nextCity);
+        : availableWorkers.filter((w) => doCitiesMatch(w.city, nextCity));
       const nextWorkerId = nextWorkers[0]?.id ?? '';
       setErrors(
         validateForm(

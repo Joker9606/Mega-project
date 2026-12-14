@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { doCitiesMatch } from '../data/indianCities';
 import {
   HOME_SERVICES,
   SERVICE_CATEGORIES,
@@ -129,7 +130,7 @@ export function ReviewsFeedbackPage({
   // Filtered reviews for Service Feedback tab
   const filteredReviews = useMemo(() => {
     const list = reviews.filter((rev) => {
-      if (cityFilter !== 'all' && rev.city !== cityFilter) return false;
+      if (cityFilter !== 'all' && !doCitiesMatch(rev.city, cityFilter)) return false;
       if (categoryFilter !== 'all' && rev.categoryId !== categoryFilter)
         return false;
       if (serviceFilter !== 'all' && rev.serviceId !== serviceFilter)
@@ -191,7 +192,7 @@ export function ReviewsFeedbackPage({
   const workerDirectory = useMemo(() => {
     return workers
       .filter((w) => {
-        if (cityFilter !== 'all' && w.city !== cityFilter) return false;
+        if (cityFilter !== 'all' && !doCitiesMatch(w.city, cityFilter)) return false;
         if (
           categoryFilter !== 'all' &&
           !w.serviceCategoryIds.includes(categoryFilter)

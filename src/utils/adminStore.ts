@@ -1,19 +1,14 @@
 import { SITE_CONFIG } from '../config/site';
+import type {
+  CategoryId,
+  HomeServiceItem,
+  ServiceCategory,
+} from '../data/servicesData';
 import {
   HOME_SERVICES,
   SERVICE_CATEGORIES,
-  type CategoryId,
-  type HomeServiceItem,
-  type ServiceCategory,
 } from '../data/servicesData';
 import type { BookingPaymentStatus, BookingRecord } from './networkStore';
-
-export interface CommissionConfig {
-  globalRatePercent: number;
-  platformFeeInr: number;
-  categoryRates: Record<string, number>;
-  updatedAt: string;
-}
 
 export type OfferDiscountType = 'percentage' | 'flat';
 
@@ -53,25 +48,14 @@ export interface BookingFinancialSummary {
   discountAmount: number;
   platformFeeAmount: number;
   netPayableAmount: number;
-  commissionRate: number;
-  commissionAmount: number;
-  workerPayout: number;
   paymentStatus: BookingPaymentStatus;
   refundAmount: number;
 }
 
 export const CATEGORIES_KEY = 'snhn_categories_v1';
 export const SERVICES_KEY = 'snhn_services_v1';
-export const COMMISSION_KEY = 'snhn_commission_v2';
 export const OFFERS_KEY = 'snhn_offers_v1';
 export const SETTINGS_KEY = 'snhn_platform_settings_v1';
-
-export const DEFAULT_COMMISSION_CONFIG: CommissionConfig = {
-  globalRatePercent: 0,
-  platformFeeInr: 0,
-  categoryRates: {},
-  updatedAt: '2026-01-01T00:00:00.000Z',
-};
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   brandName: SITE_CONFIG.brandName,
@@ -201,30 +185,6 @@ export function saveServices(services: HomeServiceItem[]): void {
   writeJson(SERVICES_KEY, services);
 }
 
-export function loadCommissionConfig(): CommissionConfig {
-  const stored = readJson<Partial<CommissionConfig> | null>(
-    COMMISSION_KEY,
-    null
-  );
-  if (!stored) return DEFAULT_COMMISSION_CONFIG;
-  return {
-    globalRatePercent:
-      typeof stored.globalRatePercent === 'number'
-        ? stored.globalRatePercent
-        : DEFAULT_COMMISSION_CONFIG.globalRatePercent,
-    platformFeeInr:
-      typeof stored.platformFeeInr === 'number'
-        ? stored.platformFeeInr
-        : DEFAULT_COMMISSION_CONFIG.platformFeeInr,
-    categoryRates: stored.categoryRates ?? DEFAULT_COMMISSION_CONFIG.categoryRates,
-    updatedAt: stored.updatedAt ?? DEFAULT_COMMISSION_CONFIG.updatedAt,
-  };
-}
-
-export function saveCommissionConfig(config: CommissionConfig): void {
-  writeJson(COMMISSION_KEY, config);
-}
-
 export function loadOffers(): OfferCoupon[] {
   const stored = readJson<OfferCoupon[] | null>(OFFERS_KEY, null);
   if (stored && Array.isArray(stored)) {
@@ -251,17 +211,6 @@ export function loadPlatformSettings(): PlatformSettings {
 
 export function savePlatformSettings(settings: PlatformSettings): void {
   writeJson(SETTINGS_KEY, settings);
-}
-
-export function getCommissionRateForCategory(
-  categoryId: CategoryId,
-  config: CommissionConfig
-): number {
-  const override = config.categoryRates[categoryId];
-  if (typeof override === 'number' && Number.isFinite(override)) {
-    return Math.max(0, Math.min(50, override));
-  }
-  return Math.max(0, Math.min(50, config.globalRatePercent));
 }
 
 export interface CouponValidationResult {
@@ -346,9 +295,7 @@ export function evaluateOfferCoupon(
 }
 
 export function computeBookingFinancials(
-  booking: BookingRecord,
-  _services: HomeServiceItem[],
-  commissionConfig: CommissionConfig
+  booking: BookingRecord
 ): BookingFinancialSummary {
   const grossAmount =
     typeof booking.earningsAmount === 'number' && booking.earningsAmount >= 0
@@ -361,16 +308,6 @@ export function computeBookingFinancials(
   const discountedBase = Math.max(0, grossAmount - discountAmount);
   const netPayableAmount =
     grossAmount > 0 ? discountedBase + platformFeeAmount : 0;
-
-  const commissionRate = getCommissionRateForCategory(
-    booking.categoryId,
-    commissionConfig
-  );
-
-  const commissionAmount =
-    grossAmount > 0 ? Math.round((grossAmount * commissionRate) / 100) : 0;
-
-  const workerPayout = Math.max(0, grossAmount - commissionAmount);
 
   const paymentStatus: BookingPaymentStatus =
     booking.paymentStatus ??
@@ -388,9 +325,6 @@ export function computeBookingFinancials(
     discountAmount,
     platformFeeAmount,
     netPayableAmount,
-    commissionRate,
-    commissionAmount,
-    workerPayout,
     paymentStatus,
     refundAmount,
   };

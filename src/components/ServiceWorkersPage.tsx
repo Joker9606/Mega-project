@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { doCitiesMatch } from '../data/indianCities';
 import type {
   CategoryId,
   HomeServiceItem,
@@ -122,7 +123,7 @@ export function ServiceWorkersPage({
     for (const w of allWorkers) {
       if (
         w.isAvailable &&
-        w.city !== city &&
+        !doCitiesMatch(w.city, city) &&
         w.serviceCategoryIds.includes(service.categoryId)
       ) {
         counts.set(w.city, (counts.get(w.city) ?? 0) + 1);

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { SITE_CONFIG } from '../config/site';
+import { doCitiesMatch } from '../data/indianCities';
 import {
   HOME_SERVICES,
   PROMO_HIGHLIGHTS,
@@ -254,7 +255,7 @@ export function HomePage({
         (w) =>
           w.isAvailable &&
           isWorkerPubliclyVisible(w, requireWorkerApproval) &&
-          w.city === selectedCity
+          doCitiesMatch(w.city, selectedCity)
       ).length,
     [requireWorkerApproval, selectedCity, workers]
   );

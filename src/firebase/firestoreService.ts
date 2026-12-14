@@ -12,7 +12,6 @@ import {
 } from 'firebase/firestore';
 import type { HomeServiceItem, ServiceCategory } from '../data/servicesData';
 import type {
-  CommissionConfig,
   OfferCoupon,
   PlatformSettings,
 } from '../utils/adminStore';
@@ -35,7 +34,6 @@ export const FIRESTORE_COLLECTIONS = {
 export const PLATFORM_CONFIG_DOCS = {
   categories: 'categories',
   services: 'services',
-  commission: 'commission',
   offers: 'offers',
   settings: 'settings',
 } as const;
@@ -228,19 +226,6 @@ export async function savePlatformServicesToFirestore(
   );
 }
 
-export async function saveCommissionConfigToFirestore(
-  config: CommissionConfig
-): Promise<void> {
-  await setDoc(
-    doc(
-      db,
-      FIRESTORE_COLLECTIONS.platformConfig,
-      PLATFORM_CONFIG_DOCS.commission
-    ),
-    sanitizeForFirestore(config)
-  );
-}
-
 export async function saveOffersToFirestore(offers: OfferCoupon[]): Promise<void> {
   await setDoc(
     doc(db, FIRESTORE_COLLECTIONS.platformConfig, PLATFORM_CONFIG_DOCS.offers),
@@ -268,7 +253,6 @@ export interface FirestoreSyncHandlers {
   onSupportTickets: (tickets: SupportTicketRecord[]) => void;
   onCategories: (categories: ServiceCategory[]) => void;
   onServices: (services: HomeServiceItem[]) => void;
-  onCommissionConfig: (config: CommissionConfig) => void;
   onOffers: (offers: OfferCoupon[]) => void;
   onPlatformSettings: (settings: PlatformSettings) => void;
   onError?: (scope: string, error: Error) => void;
@@ -342,9 +326,6 @@ export function subscribeToFirestoreData(
             if (Array.isArray(data.items) && data.items.length > 0) {
               handlers.onServices(data.items as HomeServiceItem[]);
             }
-            break;
-          case PLATFORM_CONFIG_DOCS.commission:
-            handlers.onCommissionConfig(data as unknown as CommissionConfig);
             break;
           case PLATFORM_CONFIG_DOCS.offers:
             if (Array.isArray(data.items)) {

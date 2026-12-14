@@ -19,7 +19,6 @@ import {
   findAccountInFirestore,
   saveAccountToFirestore,
   saveBookingToFirestore,
-  saveCommissionConfigToFirestore,
   saveOffersToFirestore,
   savePlatformCategoriesToFirestore,
   savePlatformServicesToFirestore,
@@ -30,23 +29,19 @@ import {
 } from './firebase/firestoreService';
 import {
   CATEGORIES_KEY,
-  COMMISSION_KEY,
   OFFERS_KEY,
   SERVICES_KEY,
   SETTINGS_KEY,
   getSeedCategories,
   getSeedServices,
   loadCategories,
-  loadCommissionConfig,
   loadOffers,
   loadPlatformSettings,
   loadServices,
   saveCategories,
-  saveCommissionConfig,
   saveOffers,
   savePlatformSettings,
   saveServices,
-  type CommissionConfig,
   type OfferCoupon,
   type PlatformSettings,
 } from './utils/adminStore';
@@ -139,9 +134,6 @@ export default function App() {
   const [services, setServices] = useState<HomeServiceItem[]>(() =>
     loadServices()
   );
-  const [commissionConfig, setCommissionConfig] = useState<CommissionConfig>(
-    () => loadCommissionConfig()
-  );
   const [offers, setOffers] = useState<OfferCoupon[]>(() => loadOffers());
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(
     () => loadPlatformSettings()
@@ -222,10 +214,6 @@ export default function App() {
       onServices: (next) => {
         setServices(next);
         saveServices(next);
-      },
-      onCommissionConfig: (next) => {
-        setCommissionConfig(next);
-        saveCommissionConfig(next);
       },
       onOffers: (next) => {
         setOffers(next);
@@ -338,9 +326,6 @@ export default function App() {
       }
       if (!event.key || event.key === SERVICES_KEY) {
         setServices(loadServices());
-      }
-      if (!event.key || event.key === COMMISSION_KEY) {
-        setCommissionConfig(loadCommissionConfig());
       }
       if (!event.key || event.key === OFFERS_KEY) {
         setOffers(loadOffers());
@@ -1382,14 +1367,6 @@ export default function App() {
     );
   };
 
-  const handleAdminSaveCommission = (next: CommissionConfig) => {
-    setCommissionConfig(next);
-    saveCommissionConfig(next);
-    void saveCommissionConfigToFirestore(next).catch((err) =>
-      reportFirestoreError('config:commission', err)
-    );
-  };
-
   const handleAdminSaveOffers = (next: OfferCoupon[]) => {
     setOffers(next);
     saveOffers(next);
@@ -1670,12 +1647,10 @@ export default function App() {
         supportTickets={supportTickets}
         categories={categories}
         services={services}
-        commissionConfig={commissionConfig}
         offers={offers}
         platformSettings={platformSettings}
         onSaveCategories={handleAdminSaveCategories}
         onSaveServices={handleAdminSaveServices}
-        onSaveCommissionConfig={handleAdminSaveCommission}
         onSaveOffers={handleAdminSaveOffers}
         onSavePlatformSettings={handleAdminSaveSettings}
         onResetCatalogDefaults={handleAdminResetCatalog}

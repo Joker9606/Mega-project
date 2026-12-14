@@ -12,6 +12,10 @@ import {
   INDIAN_CITIES,
   type IndianCity,
 } from '../data/indianCities';
+import {
+  isValidIndianPincode,
+  lookupIndianPincodeOrPlace,
+} from '../utils/pincodeLookup';
 
 interface CitySelectorProps {
   id?: string;
@@ -36,6 +40,8 @@ function matchesCity(city: IndianCity, query: string): boolean {
   if (!q) return true;
   if (city.name.toLowerCase().includes(q)) return true;
   if (city.state.toLowerCase().includes(q)) return true;
+  if (city.district?.toLowerCase().includes(q)) return true;
+  if (city.pincode?.includes(q)) return true;
   if (formatIndianCity(city).toLowerCase().includes(q)) return true;
   return Boolean(
     city.aliases?.some((alias) => alias.toLowerCase().includes(q))
@@ -48,10 +54,15 @@ export function CitySelector({
   onChange,
   variant = 'hero',
   hasError = false,
-  placeholder = 'Select city',
+  placeholder = 'Select city or PIN code',
 }: CitySelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [remoteCities, setRemoteCities] = useState<IndianCity[]>([]);
+  const [isSearchingPostal, setIsSearchingPostal] = useState(false);
+  const [postalLookupError, setPostalLookupError] = useState<string | null>(
+    null
+  );
   const [dropdownPos, setDropdownPos] = useState<DropdownPosition | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -65,7 +76,7 @@ export function CitySelector({
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
     const desiredWidth = Math.min(
-      Math.max(rect.width, 270),
+      Math.max(rect.width, 310),
       viewportWidth - 16
     );
     const clampedLeft = Math.max(
@@ -134,21 +145,94 @@ export function CitySelector({
   useEffect(() => {
     if (isOpen) {
       setSearch('');
+      setRemoteCities([]);
+      setIsSearchingPostal(false);
+      setPostalLookupError(null);
       setTimeout(() => searchInputRef.current?.focus(), 0);
     }
   }, [isOpen]);
 
-  const matchingCities = useMemo(() => {
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const trimmed = search.trim();
+    const isPin = isValidIndianPincode(trimmed);
+    const alphaOnly = trimmed.replace(/[^a-zA-Z\s]/g, '').trim();
+
+    if (!isPin && alphaOnly.length < 3) {
+      setRemoteCities([]);
+      setIsSearchingPostal(false);
+      setPostalLookupError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsSearchingPostal(true);
+    setPostalLookupError(null);
+
+    const delayMs = isPin ? 60 : 280;
+    const timerId = window.setTimeout(() => {
+      lookupIndianPincodeOrPlace(trimmed, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setRemoteCities(res.cities);
+          setPostalLookupError(
+            res.source === 'error'
+              ? 'Live PIN directory offline — showing built-in cities'
+              : null
+          );
+          setIsSearchingPostal(false);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setIsSearchingPostal(false);
+          }
+        });
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [isOpen, search]);
+
+  const localMatchingCities = useMemo(() => {
     if (!search.trim()) {
       return INDIAN_CITIES;
     }
     return INDIAN_CITIES.filter((city) => matchesCity(city, search));
   }, [search]);
 
+  const matchingCities = useMemo(() => {
+    if (!search.trim() || remoteCities.length === 0) {
+      return localMatchingCities;
+    }
+
+    const seen = new Set<string>();
+    const combined: IndianCity[] = [];
+    const isPin = isValidIndianPincode(search.trim());
+
+    // When searching a 6-digit PIN code, show the PIN-code localities first
+    const orderedSources = isPin
+      ? [...remoteCities, ...localMatchingCities]
+      : [...localMatchingCities, ...remoteCities];
+
+    for (const city of orderedSources) {
+      const label = formatIndianCity(city).toLowerCase();
+      if (!seen.has(label)) {
+        seen.add(label);
+        combined.push(city);
+      }
+    }
+    return combined;
+  }, [localMatchingCities, remoteCities, search]);
+
   const visibleCities = useMemo(
     () => matchingCities.slice(0, MAX_VISIBLE_RESULTS),
     [matchingCities]
   );
+
+  const isPartialDigits = /^\d{1,5}$/.test(search.trim());
 
   const buttonClasses =
     variant === 'hero'
@@ -184,18 +268,29 @@ export function CitySelector({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Search across ${INDIAN_CITIES.length} Indian cities or states...`}
-            aria-label="Search city or state"
+            placeholder="Search city, town, locality, or 6-digit PIN..."
+            aria-label="Search city, town, locality, or 6-digit PIN code"
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
           />
           <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] text-slate-500">
-            <span>
-              {matchingCities.length} matching{' '}
-              {matchingCities.length === 1 ? 'city' : 'cities'}
+            <span className="truncate">
+              {isSearchingPostal
+                ? 'Searching all India PIN-code locations...'
+                : isPartialDigits
+                  ? 'Enter all 6 digits for PIN lookup (e.g. 411038)'
+                  : postalLookupError
+                    ? postalLookupError
+                    : `${matchingCities.length} matching ${
+                        matchingCities.length === 1 ? 'location' : 'locations'
+                      }`}
             </span>
-            {matchingCities.length > MAX_VISIBLE_RESULTS ? (
-              <span className="truncate">
-                First {MAX_VISIBLE_RESULTS} — type to filter
+            {!isSearchingPostal && matchingCities.length > MAX_VISIBLE_RESULTS ? (
+              <span className="shrink-0">
+                First {MAX_VISIBLE_RESULTS} — keep typing
+              </span>
+            ) : !search.trim() ? (
+              <span className="shrink-0 text-slate-400">
+                PIN &amp; towns supported
               </span>
             ) : null}
           </div>
@@ -203,13 +298,19 @@ export function CitySelector({
 
         <ul
           role="listbox"
-          aria-label="Indian cities"
+          aria-label="Indian cities and PIN-code locations"
           className="max-h-56 sm:max-h-64 overflow-y-auto divide-y divide-slate-100"
         >
           {visibleCities.length > 0 ? (
             visibleCities.map((city) => {
               const label = formatIndianCity(city);
               const isSelected = value === label;
+              const secondaryLabel = city.pincode
+                ? city.district &&
+                  city.district.toLowerCase() !== city.name.toLowerCase()
+                  ? `${city.district} · ${city.pincode}, ${city.state}`
+                  : `${city.pincode} · ${city.state}`
+                : city.state;
               return (
                 <li key={label}>
                   <button
@@ -226,17 +327,30 @@ export function CitySelector({
                         : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                     }`}
                   >
-                    <span className="truncate font-medium">{city.name}</span>
-                    <span className="shrink-0 text-[11px] text-slate-400">
-                      {city.state}
+                    <span className="min-w-0 flex items-center gap-1.5">
+                      <span className="truncate font-medium">{city.name}</span>
+                      {city.pincode ? (
+                        <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200/70">
+                          {city.pincode}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 max-w-[46%] truncate text-[11px] text-slate-400">
+                      {secondaryLabel}
                     </span>
                   </button>
                 </li>
               );
             })
+          ) : isSearchingPostal ? (
+            <li className="px-3.5 py-4 text-center text-xs sm:text-sm text-slate-500">
+              Looking up India Post PIN-code directory for &ldquo;{search}&rdquo;...
+            </li>
           ) : (
             <li className="px-3.5 py-4 text-center text-xs sm:text-sm text-slate-500">
-              No Indian city or state found for &ldquo;{search}&rdquo;.
+              {isPartialDigits
+                ? 'Type all 6 digits of an Indian PIN code to see all towns and localities.'
+                : `No Indian city, town, or PIN code found for “${search}”.`}
             </li>
           )}
         </ul>

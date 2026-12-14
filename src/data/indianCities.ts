@@ -1,7 +1,17 @@
 export interface IndianCity {
   name: string;
   state: string;
+  district?: string;
+  pincode?: string;
   aliases?: string[];
+}
+
+export interface ParsedCityLabel {
+  raw: string;
+  locality: string;
+  pincode?: string;
+  district: string;
+  state: string;
 }
 
 /**
@@ -257,6 +267,16 @@ export const INDIAN_CITIES: IndianCity[] = Object.entries(RAW_CITIES_BY_STATE)
   .sort((a, b) => a.name.localeCompare(b.name, 'en-IN'));
 
 export function formatIndianCity(city: IndianCity): string {
+  if (city.pincode) {
+    const trimmedDistrict = city.district?.trim();
+    if (
+      trimmedDistrict &&
+      trimmedDistrict.toLowerCase() !== city.name.trim().toLowerCase()
+    ) {
+      return `${city.name} (${city.pincode}), ${trimmedDistrict}, ${city.state}`;
+    }
+    return `${city.name} (${city.pincode}), ${city.state}`;
+  }
   return `${city.name}, ${city.state}`;
 }
 
@@ -265,3 +285,175 @@ export const ALL_INDIAN_CITY_LABELS: string[] = INDIAN_CITIES.map(
 );
 
 export const DEFAULT_INDIAN_CITY = 'Mumbai, Maharashtra';
+
+const PLACE_ALIAS_MAP: Record<string, string> = {
+  bangalore: 'bengaluru',
+  'bangalore urban': 'bengaluru',
+  'bangalore rural': 'bengaluru',
+  'bengaluru urban': 'bengaluru',
+  'bengaluru rural': 'bengaluru',
+  bombay: 'mumbai',
+  'mumbai suburban': 'mumbai',
+  'mumbai city': 'mumbai',
+  greatermumbai: 'mumbai',
+  gurgaon: 'gurugram',
+  allahabad: 'prayagraj',
+  mysore: 'mysuru',
+  mangalore: 'mangaluru',
+  belgaum: 'belagavi',
+  gulbarga: 'kalaburagi',
+  hubli: 'hubballi',
+  bellary: 'ballari',
+  bijapur: 'vijayapura',
+  shimoga: 'shivamogga',
+  tumkur: 'tumakuru',
+  calcutta: 'kolkata',
+  madras: 'chennai',
+  trivandrum: 'thiruvananthapuram',
+  cochin: 'kochi',
+  pondicherry: 'puducherry',
+  baroda: 'vadodara',
+  benares: 'varanasi',
+  banaras: 'varanasi',
+  aurangabad: 'chhatrapati sambhajinagar',
+  osmanabad: 'dharashiv',
+  faizabad: 'ayodhya',
+  hoshangabad: 'narmadapuram',
+  'central delhi': 'delhi',
+  'new delhi': 'delhi',
+  'north delhi': 'delhi',
+  'south delhi': 'delhi',
+  'east delhi': 'delhi',
+  'west delhi': 'delhi',
+  'north west delhi': 'delhi',
+  'north east delhi': 'delhi',
+  'south west delhi': 'delhi',
+  'south east delhi': 'delhi',
+  shahdara: 'delhi',
+  dwarka: 'delhi',
+  rohini: 'delhi',
+  'hyderabad': 'hyderabad',
+  'secunderabad': 'hyderabad',
+};
+
+const STATE_ALIAS_MAP: Record<string, string> = {
+  orissa: 'odisha',
+  pondicherry: 'puducherry',
+  uttaranchal: 'uttarakhand',
+  'nct of delhi': 'delhi',
+  'delhi nct': 'delhi',
+  'jammu & kashmir': 'jammu and kashmir',
+  'andaman & nicobar islands': 'andaman and nicobar islands',
+  'andaman & nicobar': 'andaman and nicobar islands',
+  'dadra & nagar haveli': 'dadra and nagar haveli and daman and diu',
+  'dadra and nagar haveli': 'dadra and nagar haveli and daman and diu',
+  'daman & diu': 'dadra and nagar haveli and daman and diu',
+  'daman and diu': 'dadra and nagar haveli and daman and diu',
+  'dadra & nagar haveli and daman & diu':
+    'dadra and nagar haveli and daman and diu',
+};
+
+export function normalizePlaceToken(value: string): string {
+  const cleaned = value
+    .replace(/\(\s*\d{6}\s*\)/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return PLACE_ALIAS_MAP[cleaned] ?? cleaned;
+}
+
+export function normalizeStateToken(value: string): string {
+  const cleaned = value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return STATE_ALIAS_MAP[cleaned] ?? cleaned;
+}
+
+/**
+ * Parses either "City, State", "Locality (PIN), State", or "Locality (PIN), District, State".
+ */
+export function parseCityLabel(label: string): ParsedCityLabel {
+  const raw = label.trim();
+  const parts = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const firstPart = parts[0] ?? '';
+  const pinMatch = raw.match(/\b([1-9]\d{5})\b/);
+  const pincode = pinMatch?.[1];
+  const locality = firstPart.replace(/\(\s*[1-9]\d{5}\s*\)/g, '').trim();
+
+  if (parts.length >= 3) {
+    return {
+      raw,
+      locality,
+      pincode,
+      district: parts[parts.length - 2].replace(/\(\s*[1-9]\d{5}\s*\)/g, '').trim(),
+      state: parts[parts.length - 1],
+    };
+  }
+
+  if (parts.length === 2) {
+    return {
+      raw,
+      locality,
+      pincode,
+      district: locality,
+      state: parts[1],
+    };
+  }
+
+  return {
+    raw,
+    locality,
+    pincode,
+    district: locality,
+    state: '',
+  };
+}
+
+/**
+ * Scores how closely two city/PIN-code labels match:
+ * 3 = exact string match, 2 = same 6-digit PIN, 1 = same district & state, 0 = no match.
+ */
+export function getCityMatchScore(cityA: string, cityB: string): number {
+  const aRaw = cityA.trim();
+  const bRaw = cityB.trim();
+  if (!aRaw || !bRaw) return 0;
+  if (aRaw.toLowerCase() === bRaw.toLowerCase()) return 3;
+
+  const a = parseCityLabel(aRaw);
+  const b = parseCityLabel(bRaw);
+
+  if (a.pincode && b.pincode && a.pincode === b.pincode) {
+    return 2;
+  }
+
+  const aState = normalizeStateToken(a.state);
+  const bState = normalizeStateToken(b.state);
+  if (aState && bState && aState !== bState) {
+    return 0;
+  }
+
+  const aDistrict = normalizePlaceToken(a.district);
+  const bDistrict = normalizePlaceToken(b.district);
+  const aLocality = normalizePlaceToken(a.locality);
+  const bLocality = normalizePlaceToken(b.locality);
+
+  if (
+    (aDistrict && bDistrict && aDistrict === bDistrict) ||
+    (aLocality && bLocality && aLocality === bLocality) ||
+    (aDistrict && bLocality && aDistrict === bLocality) ||
+    (aLocality && bDistrict && aLocality === bDistrict)
+  ) {
+    return 1;
+  }
+
+  return 0;
+}
+
+export function doCitiesMatch(cityA: string, cityB: string): boolean {
+  return getCityMatchScore(cityA, cityB) > 0;
+}

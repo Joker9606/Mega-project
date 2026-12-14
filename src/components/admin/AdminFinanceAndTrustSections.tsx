@@ -1,10 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import type { HomeServiceItem, ServiceCategory } from '../../data/servicesData';
+import type { ServiceCategory } from '../../data/servicesData';
 import {
   computeBookingFinancials,
   downloadCsvFile,
-  getCommissionRateForCategory,
-  type CommissionConfig,
   type PlatformSettings,
 } from '../../utils/adminStore';
 import type {
@@ -29,8 +27,6 @@ import { formatInr } from '../../utils/workerStats';
 
 interface PaymentManagementSectionProps {
   bookings: BookingRecord[];
-  services: HomeServiceItem[];
-  commissionConfig: CommissionConfig;
   onAdminUpdateBooking: (
     bookingId: string,
     updates: Partial<BookingRecord>
@@ -39,8 +35,6 @@ interface PaymentManagementSectionProps {
 
 export function PaymentManagementSection({
   bookings,
-  services,
-  commissionConfig,
   onAdminUpdateBooking,
 }: PaymentManagementSectionProps) {
   const [search, setSearch] = useState('');
@@ -59,7 +53,7 @@ export function PaymentManagementSection({
     return bookings
       .map((bk) => ({
         booking: bk,
-        fin: computeBookingFinancials(bk, services, commissionConfig),
+        fin: computeBookingFinancials(bk),
       }))
       .filter(({ booking, fin }) => {
         if (statusFilter !== 'all' && fin.paymentStatus !== statusFilter) {
@@ -73,35 +67,36 @@ export function PaymentManagementSection({
           booking.serviceTitle.toLowerCase().includes(q)
         );
       });
-  }, [bookings, commissionConfig, search, services, statusFilter]);
+  }, [bookings, search, statusFilter]);
 
   const totals = useMemo(() => {
     let gross = 0;
-    let commission = 0;
-    let workerNet = 0;
+    let paid = 0;
+    let pending = 0;
     let refunded = 0;
     for (const bk of bookings) {
       if (bk.status === 'Cancelled' || bk.status === 'Declined') continue;
-      const fin = computeBookingFinancials(bk, services, commissionConfig);
+      const fin = computeBookingFinancials(bk);
       if (fin.paymentStatus === 'Refunded') {
         refunded += fin.refundAmount;
       } else {
         gross += fin.netPayableAmount;
-        commission += fin.commissionAmount;
-        workerNet += fin.workerPayout;
+        if (fin.paymentStatus === 'Paid') {
+          paid += fin.netPayableAmount;
+        } else {
+          pending += fin.netPayableAmount;
+        }
       }
     }
-    return { gross, commission, workerNet, refunded };
-  }, [bookings, commissionConfig, services]);
+    return { gross, paid, pending, refunded };
+  }, [bookings]);
 
-  const handleMarkPaid = (bk: BookingRecord, gross: number, comm: number, rate: number) => {
+  const handleMarkPaid = (bk: BookingRecord, gross: number) => {
     onAdminUpdateBooking(bk.id, {
       paymentStatus: 'Paid',
       paymentMethod: bk.paymentMethod ?? 'UPI / Online',
       paidAt: new Date().toISOString(),
       earningsAmount: bk.earningsAmount ?? gross,
-      commissionRate: rate,
-      commissionAmount: comm,
     });
   };
 
@@ -140,18 +135,18 @@ export function PaymentManagementSection({
         </div>
         <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
           <p className="text-xs font-medium text-slate-500">
-            Platform Commission Earned
+            Paid Transactions
           </p>
-          <p className="mt-1 font-display text-2xl font-bold text-blue-700">
-            {formatInr(totals.commission)}
+          <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
+            {formatInr(totals.paid)}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
           <p className="text-xs font-medium text-slate-500">
-            Net Worker Payouts
+            Pending Payments
           </p>
-          <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
-            {formatInr(totals.workerNet)}
+          <p className="mt-1 font-display text-2xl font-bold text-amber-700">
+            {formatInr(totals.pending)}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
@@ -196,8 +191,6 @@ export function PaymentManagementSection({
                 <th className="py-2.5 pr-3">Transaction / Booking</th>
                 <th className="py-2.5 px-3">Customer → Worker</th>
                 <th className="py-2.5 px-3">Payable</th>
-                <th className="py-2.5 px-3">Commission</th>
-                <th className="py-2.5 px-3">Worker Payout</th>
                 <th className="py-2.5 px-3">Payment Status</th>
                 <th className="py-2.5 pl-3 text-right">Actions</th>
               </tr>
@@ -206,7 +199,7 @@ export function PaymentManagementSection({
               {rows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={5}
                     className="py-8 text-center text-sm text-slate-500"
                   >
                     No transactions match the current filter.
@@ -246,17 +239,6 @@ export function PaymentManagementSection({
                       )}
                     </td>
                     <td className="py-3 px-3">
-                      <div className="font-semibold text-blue-700">
-                        {formatInr(fin.commissionAmount)}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {fin.commissionRate}%
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-semibold text-emerald-700">
-                      {formatInr(fin.workerPayout)}
-                    </td>
-                    <td className="py-3 px-3">
                       <span
                         className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                           fin.paymentStatus === 'Paid'
@@ -275,12 +257,7 @@ export function PaymentManagementSection({
                           <button
                             type="button"
                             onClick={() =>
-                              handleMarkPaid(
-                                bk,
-                                fin.grossAmount,
-                                fin.commissionAmount,
-                                fin.commissionRate
-                              )
+                              handleMarkPaid(bk, fin.grossAmount)
                             }
                             className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
                           >
@@ -370,239 +347,7 @@ export function PaymentManagementSection({
 }
 
 /* ============================================================================
- * 8. COMMISSION MANAGEMENT SECTION
- * ========================================================================== */
-
-interface CommissionManagementSectionProps {
-  commissionConfig: CommissionConfig;
-  categories: ServiceCategory[];
-  bookings: BookingRecord[];
-  services: HomeServiceItem[];
-  onSaveCommission: (next: CommissionConfig) => void;
-}
-
-export function CommissionManagementSection({
-  commissionConfig,
-  categories,
-  bookings,
-  services,
-  onSaveCommission,
-}: CommissionManagementSectionProps) {
-  const [globalRate, setGlobalRate] = useState(
-    String(commissionConfig.globalRatePercent)
-  );
-  const [categoryRates, setCategoryRates] = useState<Record<string, string>>(
-    () =>
-      Object.fromEntries(
-        Object.entries(commissionConfig.categoryRates).map(([k, v]) => [
-          k,
-          String(v),
-        ])
-      )
-  );
-  const [samplePrice, setSamplePrice] = useState('500');
-  const [savedBanner, setSavedBanner] = useState(false);
-
-  const handleSave = (e: FormEvent) => {
-    e.preventDefault();
-    const cleanGlobal = Math.max(0, Math.min(50, Number(globalRate) || 0));
-    const cleanOverrides: Record<string, number> = {};
-    for (const [catId, raw] of Object.entries(categoryRates)) {
-      if (raw.trim() === '') continue;
-      const num = Number(raw);
-      if (Number.isFinite(num)) {
-        cleanOverrides[catId] = Math.max(0, Math.min(50, num));
-      }
-    }
-    onSaveCommission({
-      globalRatePercent: cleanGlobal,
-      platformFeeInr: 0,
-      categoryRates: cleanOverrides,
-      updatedAt: new Date().toISOString(),
-    });
-    setSavedBanner(true);
-    setTimeout(() => setSavedBanner(false), 3000);
-  };
-
-  const simPrice = Math.max(0, Number(samplePrice) || 0);
-  const simCommRate = Math.max(0, Math.min(50, Number(globalRate) || 0));
-  const simCommAmt = Math.round((simPrice * simCommRate) / 100);
-  const simWorkerPayout = Math.max(0, simPrice - simCommAmt);
-
-  const commissionByCategory = useMemo(() => {
-    const map = new Map<string, { count: number; commission: number }>();
-    for (const bk of bookings) {
-      if (bk.status === 'Cancelled' || bk.status === 'Declined') continue;
-      const fin = computeBookingFinancials(bk, services, commissionConfig);
-      const prev = map.get(bk.categoryId) ?? { count: 0, commission: 0 };
-      prev.count += 1;
-      prev.commission += fin.commissionAmount;
-      map.set(bk.categoryId, prev);
-    }
-    return map;
-  }, [bookings, commissionConfig, services]);
-
-  return (
-    <form onSubmit={handleSave} className="space-y-5">
-      {savedBanner && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
-          ✓ Platform commission rates updated and applied to completed bookings.
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs space-y-4">
-          <h3 className="font-display text-base font-bold text-slate-900">
-            Global Commission Structure
-          </h3>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Default Platform Commission (%)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={50}
-              step={0.5}
-              value={globalRate}
-              onChange={(e) => setGlobalRate(e.target.value)}
-              className="w-full sm:max-w-xs rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Applied to worker-collected amounts for categories without a custom
-              override (0–50%).
-            </p>
-          </div>
-
-          <div className="pt-2">
-            <button
-              type="submit"
-              className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer"
-            >
-              Save Commission Settings
-            </button>
-          </div>
-        </div>
-
-        <div className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs space-y-3">
-          <h3 className="font-display text-base font-bold text-slate-900">
-            Live Payout Simulator
-          </h3>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Sample Amount Collected from Customer (₹)
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={samplePrice}
-              onChange={(e) => setSamplePrice(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-            />
-          </div>
-          <dl className="space-y-2 rounded-xl bg-slate-50 p-3.5 text-xs">
-            <div className="flex justify-between">
-              <dt className="text-slate-600">Collected from Customer</dt>
-              <dd className="font-bold text-slate-900">
-                {formatInr(simPrice)}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-600">
-                Platform Commission ({simCommRate}%)
-              </dt>
-              <dd className="font-bold text-blue-700">
-                {formatInr(simCommAmt)}
-              </dd>
-            </div>
-            <div className="flex justify-between border-t border-slate-200 pt-2">
-              <dt className="font-semibold text-slate-800">
-                Net Worker Payout
-              </dt>
-              <dd className="font-bold text-emerald-700">
-                {formatInr(simWorkerPayout)}
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-display text-base font-bold text-slate-900">
-              Category Commission Overrides
-            </h3>
-            <p className="text-xs text-slate-500">
-              Leave blank to inherit the global rate ({globalRate}%).
-            </p>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th className="py-2 pr-3">Category</th>
-                <th className="py-2 px-3">Effective Rate</th>
-                <th className="py-2 px-3">Bookings</th>
-                <th className="py-2 px-3">Commission Earned</th>
-                <th className="py-2 pl-3 text-right">Custom Rate (%)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {categories.map((cat) => {
-                const stats = commissionByCategory.get(cat.id) ?? {
-                  count: 0,
-                  commission: 0,
-                };
-                const effective = getCommissionRateForCategory(
-                  cat.id,
-                  commissionConfig
-                );
-                return (
-                  <tr key={cat.id}>
-                    <td className="py-2.5 pr-3 font-medium text-slate-900">
-                      {cat.name}
-                    </td>
-                    <td className="py-2.5 px-3 font-semibold text-blue-700">
-                      {effective}%
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-600">
-                      {stats.count}
-                    </td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">
-                      {formatInr(stats.commission)}
-                    </td>
-                    <td className="py-2.5 pl-3 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        max={50}
-                        step={0.5}
-                        placeholder={`${globalRate}% (default)`}
-                        value={categoryRates[cat.id] ?? ''}
-                        onChange={(e) =>
-                          setCategoryRates((p) => ({
-                            ...p,
-                            [cat.id]: e.target.value,
-                          }))
-                        }
-                        className="w-32 rounded-lg border border-slate-200 px-2.5 py-1 text-right text-xs focus:border-blue-600 focus:outline-none"
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </form>
-  );
-}
-
-/* ============================================================================
- * 9. REVIEWS & COMPLAINTS MANAGEMENT SECTION
+ * 8. REVIEWS & COMPLAINTS MANAGEMENT SECTION
  * ========================================================================== */
 
 interface ReviewsManagementSectionProps {
@@ -1081,18 +826,14 @@ interface ReportsSectionProps {
   bookings: BookingRecord[];
   workers: WorkerProfile[];
   categories: ServiceCategory[];
-  services: HomeServiceItem[];
   reviews: ReviewRecord[];
-  commissionConfig: CommissionConfig;
 }
 
 export function ReportsSection({
   bookings,
   workers,
   categories,
-  services,
   reviews,
-  commissionConfig,
 }: ReportsSectionProps) {
   const [reportTab, setReportTab] = useState<
     'revenue' | 'bookings' | 'performance'
@@ -1115,34 +856,31 @@ export function ReportsSection({
   const categoryRevenue = useMemo(() => {
     const map = new Map<
       string,
-      { label: string; bookings: number; gross: number; commission: number }
+      { label: string; bookings: number; gross: number }
     >();
     for (const cat of categories) {
       map.set(cat.id, {
         label: cat.shortLabel,
         bookings: 0,
         gross: 0,
-        commission: 0,
       });
     }
     for (const bk of scopedBookings) {
       if (bk.status === 'Cancelled' || bk.status === 'Declined') continue;
-      const fin = computeBookingFinancials(bk, services, commissionConfig);
+      const fin = computeBookingFinancials(bk);
       const entry = map.get(bk.categoryId) ?? {
         label: bk.categoryName,
         bookings: 0,
         gross: 0,
-        commission: 0,
       };
       entry.bookings += 1;
       entry.gross += fin.netPayableAmount;
-      entry.commission += fin.commissionAmount;
       map.set(bk.categoryId, entry);
     }
     return Array.from(map.values())
       .filter((x) => x.bookings > 0)
       .sort((a, b) => b.gross - a.gross);
-  }, [categories, commissionConfig, scopedBookings, services]);
+  }, [categories, scopedBookings]);
 
   const maxCategoryGross = Math.max(
     1,
@@ -1155,9 +893,7 @@ export function ReportsSection({
         const wBookings = scopedBookings.filter((b) => b.workerId === w.id);
         const completed = wBookings.filter((b) => b.status === 'Completed');
         const revenue = completed.reduce(
-          (sum, b) =>
-            sum +
-            computeBookingFinancials(b, services, commissionConfig).grossAmount,
+          (sum, b) => sum + computeBookingFinancials(b).grossAmount,
           0
         );
         const ratingCount = reviews.filter((r) => r.workerId === w.id);
@@ -1179,15 +915,15 @@ export function ReportsSection({
         };
       })
       .sort((a, b) => b.completedJobs - a.completedJobs || b.revenue - a.revenue);
-  }, [commissionConfig, reviews, scopedBookings, services, workers]);
+  }, [reviews, scopedBookings, workers]);
 
   const handleExportCsv = () => {
     if (reportTab === 'revenue') {
       downloadCsvFile(
         `revenue-report-${new Date().toISOString().slice(0, 10)}.csv`,
-        ['Booking ID', 'Date', 'City', 'Category', 'Gross (INR)', 'Discount (INR)', 'Commission (INR)', 'Worker Payout (INR)', 'Payment Status'],
+        ['Booking ID', 'Date', 'City', 'Category', 'Gross (INR)', 'Discount (INR)', 'Payment Status'],
         scopedBookings.map((b) => {
-          const fin = computeBookingFinancials(b, services, commissionConfig);
+          const fin = computeBookingFinancials(b);
           return [
             b.id,
             b.date,
@@ -1195,8 +931,6 @@ export function ReportsSection({
             b.categoryName,
             fin.netPayableAmount,
             fin.discountAmount,
-            fin.commissionAmount,
-            fin.workerPayout,
             fin.paymentStatus,
           ];
         })
@@ -1241,7 +975,7 @@ export function ReportsSection({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              ['revenue', 'Revenue & Commission'],
+              ['revenue', 'Revenue Overview'],
               ['bookings', 'Bookings Breakdown'],
               ['performance', 'Worker Performance'],
             ] as const
@@ -1287,7 +1021,7 @@ export function ReportsSection({
       {reportTab === 'revenue' && (
         <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs space-y-4">
           <h3 className="font-display text-base font-bold text-slate-900">
-            Revenue &amp; Commission by Category
+            Revenue by Category
           </h3>
           {categoryRevenue.length === 0 ? (
             <p className="py-6 text-sm text-slate-500">
@@ -1307,10 +1041,7 @@ export function ReportsSection({
                         {row.label} ({row.bookings} bookings)
                       </span>
                       <span className="text-slate-900 font-semibold">
-                        {formatInr(row.gross)} · Comm:{' '}
-                        <span className="text-blue-700">
-                          {formatInr(row.commission)}
-                        </span>
+                        {formatInr(row.gross)}
                       </span>
                     </div>
                     <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">

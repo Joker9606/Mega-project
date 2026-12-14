@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import type { HomeServiceItem, ServiceCategory } from '../../data/servicesData';
 import {
   computeBookingFinancials,
-  type CommissionConfig,
   type OfferCoupon,
   type PlatformSettings,
 } from '../../utils/adminStore';
@@ -25,7 +24,6 @@ import {
   ServiceManagementSection,
 } from './AdminCatalogAndPromoSections';
 import {
-  CommissionManagementSection,
   PaymentManagementSection,
   ReportsSection,
   ReviewsManagementSection,
@@ -45,7 +43,6 @@ export type AdminPageId =
   | 'categories'
   | 'bookings'
   | 'payments'
-  | 'commissions'
   | 'reviews'
   | 'reports'
   | 'offers'
@@ -66,7 +63,6 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { id: 'categories', label: 'Category Management', group: 'Catalog & Offers' },
   { id: 'offers', label: 'Offers & Coupons', group: 'Catalog & Offers' },
   { id: 'payments', label: 'Payment Management', group: 'Finance' },
-  { id: 'commissions', label: 'Commission Management', group: 'Finance' },
   { id: 'reviews', label: 'Reviews Management', group: 'Trust & System' },
   { id: 'reports', label: 'Reports', group: 'Trust & System' },
   { id: 'settings', label: 'Settings', group: 'Trust & System' },
@@ -87,8 +83,7 @@ const PAGE_DESCRIPTIONS: Record<AdminPageId, string> = {
   services: 'Add, edit, and control active marketplace services.',
   categories: 'Organize and configure service categories across cities.',
   bookings: 'Monitor all bookings, reassign workers, and update job statuses.',
-  payments: 'Track customer transactions, refunds, and platform commissions.',
-  commissions: 'Configure global and category-specific commission rates.',
+  payments: 'Track customer transactions, refunds, and payment statuses.',
   reviews: 'Moderate customer reviews and resolve complaints & safety reports.',
   reports: 'Analyze revenue, booking trends, and worker performance with CSV export.',
   offers: 'Create and manage promotional offers and discount coupon codes.',
@@ -105,12 +100,10 @@ interface AdminDashboardPageProps {
   supportTickets: SupportTicketRecord[];
   categories: ServiceCategory[];
   services: HomeServiceItem[];
-  commissionConfig: CommissionConfig;
   offers: OfferCoupon[];
   platformSettings: PlatformSettings;
   onSaveCategories: (next: ServiceCategory[]) => void;
   onSaveServices: (next: HomeServiceItem[]) => void;
-  onSaveCommissionConfig: (next: CommissionConfig) => void;
   onSaveOffers: (next: OfferCoupon[]) => void;
   onSavePlatformSettings: (next: PlatformSettings) => void;
   onResetCatalogDefaults: () => void;
@@ -153,12 +146,10 @@ export function AdminDashboardPage({
   supportTickets,
   categories,
   services,
-  commissionConfig,
   offers,
   platformSettings,
   onSaveCategories,
   onSaveServices,
-  onSaveCommissionConfig,
   onSaveOffers,
   onSavePlatformSettings,
   onResetCatalogDefaults,
@@ -193,7 +184,7 @@ export function AdminDashboardPage({
 
   const dashboardStats = useMemo(() => {
     let grossRevenue = 0;
-    let totalCommission = 0;
+    let paidBookings = 0;
     let activeBookings = 0;
     let completedBookings = 0;
 
@@ -209,10 +200,12 @@ export function AdminDashboardPage({
         completedBookings += 1;
       }
       if (bk.status !== 'Cancelled' && bk.status !== 'Declined') {
-        const fin = computeBookingFinancials(bk, services, commissionConfig);
+        const fin = computeBookingFinancials(bk);
         if (fin.paymentStatus !== 'Refunded') {
           grossRevenue += fin.netPayableAmount;
-          totalCommission += fin.commissionAmount;
+          if (fin.paymentStatus === 'Paid') {
+            paidBookings += 1;
+          }
         }
       }
     }
@@ -224,13 +217,13 @@ export function AdminDashboardPage({
 
     return {
       grossRevenue,
-      totalCommission,
+      paidBookings,
       activeBookings,
       completedBookings,
       activeCustomers,
       approvedWorkers,
     };
-  }, [bookings, commissionConfig, customers, services, workers]);
+  }, [bookings, customers, workers]);
 
   const topCategories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -258,7 +251,6 @@ export function AdminDashboardPage({
       supportTickets,
       categories,
       services,
-      commissionConfig,
       offers,
       platformSettings,
     };
@@ -398,14 +390,14 @@ export function AdminDashboardPage({
               Platform Revenue
             </span>
             <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-              Comm: {formatInr(dashboardStats.totalCommission)}
+              {dashboardStats.paidBookings} paid
             </span>
           </div>
           <p className="mt-2 font-display text-3xl font-bold text-slate-900">
             {formatInr(dashboardStats.grossRevenue)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Global commission rate: {commissionConfig.globalRatePercent}%
+            Non-refunded booking volume
           </p>
         </div>
 
@@ -591,11 +583,7 @@ export function AdminDashboardPage({
                 </tr>
               ) : (
                 bookings.slice(0, 6).map((bk) => {
-                  const fin = computeBookingFinancials(
-                    bk,
-                    services,
-                    commissionConfig
-                  );
+                  const fin = computeBookingFinancials(bk);
                   return (
                     <tr key={bk.id}>
                       <td className="py-2.5 pr-3 font-mono text-xs text-slate-600">
@@ -691,19 +679,7 @@ export function AdminDashboardPage({
         return (
           <PaymentManagementSection
             bookings={bookings}
-            services={services}
-            commissionConfig={commissionConfig}
             onAdminUpdateBooking={onAdminUpdateBooking}
-          />
-        );
-      case 'commissions':
-        return (
-          <CommissionManagementSection
-            commissionConfig={commissionConfig}
-            categories={categories}
-            bookings={bookings}
-            services={services}
-            onSaveCommission={onSaveCommissionConfig}
           />
         );
       case 'reviews':
@@ -726,9 +702,7 @@ export function AdminDashboardPage({
             bookings={bookings}
             workers={workers}
             categories={categories}
-            services={services}
             reviews={reviews}
-            commissionConfig={commissionConfig}
           />
         );
       case 'offers':
