@@ -343,6 +343,8 @@ export interface SupportTicketRecord {
   evidenceSummary?: string;
   resolutionNote?: string;
   followUpNotes?: SupportFollowUpNote[];
+  userLastReadAt?: string;
+  adminStatusUpdatedAt?: string;
   createdAt: string;
   updatedAt?: string;
 }

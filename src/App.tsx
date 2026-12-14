@@ -3,6 +3,7 @@ import { AdminDashboardPage } from './components/admin/AdminDashboardPage';
 import { AuthPage, type AuthenticatedUser } from './components/AuthPage';
 import { BrandLogo } from './components/BrandLogo';
 import { HomePage, type InfoDialogKind } from './components/HomePage';
+import { SupportNotificationProvider } from './components/SupportNotificationContext';
 import { WorkerDashboardPage } from './components/WorkerDashboardPage';
 import { SITE_CONFIG } from './config/site';
 import type { HomeServiceItem, ServiceCategory } from './data/servicesData';
@@ -55,6 +56,12 @@ import {
   getBookingTimingInfo,
 } from './utils/bookingSchedule';
 import { hasCompletedServiceWithWorker } from './utils/support';
+import {
+  getLatestAdminTimestampForTicket,
+  isUserTicketOwner,
+  loadTicketReadMap,
+  saveTicketReadEntries,
+} from './utils/supportNotifications';
 import {
   type ActionResult,
   type ContactInfoUpdate,
@@ -149,6 +156,13 @@ export default function App() {
   const [authView, setAuthView] = useState<{
     mode: AuthMode;
     role: UserRole;
+  } | null>(null);
+  const [ticketReadMap, setTicketReadMap] = useState<Record<string, string>>(
+    {}
+  );
+  const [supportNavigationRequest, setSupportNavigationRequest] = useState<{
+    ticketId: string;
+    nonce: number;
   } | null>(null);
 
   const accountsRef = useRef(accounts);
@@ -344,6 +358,25 @@ export default function App() {
     window.addEventListener('storage', handleStorageSync);
     return () => window.removeEventListener('storage', handleStorageSync);
   }, []);
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'admin') {
+      setTicketReadMap({});
+      return;
+    }
+    setTicketReadMap(loadTicketReadMap(currentUser.id));
+  }, [currentUser?.id, currentUser?.role]);
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'admin') return;
+    const handleReadSync = (event: StorageEvent) => {
+      if (!event.key || event.key === 'snhn_ticket_read_map_v1') {
+        setTicketReadMap(loadTicketReadMap(currentUser.id));
+      }
+    };
+    window.addEventListener('storage', handleReadSync);
+    return () => window.removeEventListener('storage', handleReadSync);
+  }, [currentUser]);
 
   const currentAccount = useMemo(
     () =>
@@ -1124,7 +1157,7 @@ export default function App() {
   const handleCancelBooking = (bookingId: string, reason: string): boolean => {
     const target = bookingsRef.current.find((bk) => bk.id === bookingId);
     if (!target || !currentUser) return false;
-    if (!getBookingTimingInfo(target).canModifyBefore6Hrs) return false;
+    if (!getBookingTimingInfo(target).canModifyBeforeCutoff) return false;
 
     const cancelledAt = formatDateTimeLabel(new Date());
 
@@ -1152,7 +1185,7 @@ export default function App() {
     if (!target) return false;
 
     const now = new Date();
-    if (!getBookingTimingInfo(target, now).canModifyBefore6Hrs) return false;
+    if (!getBookingTimingInfo(target, now).canModifyBeforeCutoff) return false;
     if (!evaluateRescheduleTargetSlot(newDate, newTimeSlot, now).valid) {
       return false;
     }
@@ -1363,6 +1396,7 @@ export default function App() {
   const handleLoginSuccess = (user: AuthenticatedUser) => {
     setAuthView(null);
     setActiveDialog(null);
+    setSupportNavigationRequest(null);
     setCurrentUser(user);
   };
 
@@ -1371,6 +1405,78 @@ export default function App() {
     setCurrentUser(null);
     setAuthView(null);
     setActiveDialog(null);
+    setSupportNavigationRequest(null);
+    setTicketReadMap({});
+  };
+
+  const handleMarkSupportTicketRead = (ticketId: string) => {
+    if (!currentUser || currentUser.role === 'admin') return;
+    const target = supportTicketsRef.current.find((t) => t.id === ticketId);
+    const latestAdminIso = target
+      ? getLatestAdminTimestampForTicket(target)
+      : null;
+    const latestAdminMs = latestAdminIso ? Date.parse(latestAdminIso) : 0;
+    const readAtIso = new Date(
+      Math.max(Date.now(), Number.isFinite(latestAdminMs) ? latestAdminMs : 0)
+    ).toISOString();
+
+    const merged = saveTicketReadEntries(currentUser.id, {
+      [ticketId]: readAtIso,
+    });
+    setTicketReadMap(merged);
+
+    if (target && (!target.userLastReadAt || target.userLastReadAt < readAtIso)) {
+      updateSupportTicketById(
+        ticketId,
+        (ticket) => ({
+          ...ticket,
+          userLastReadAt: readAtIso,
+        }),
+        'tickets:markRead'
+      );
+    }
+  };
+
+  const handleMarkAllSupportTicketsRead = () => {
+    if (!currentUser || currentUser.role === 'admin') return;
+    const entries: Record<string, string> = {};
+    const changedTickets: SupportTicketRecord[] = [];
+    const nowMs = Date.now();
+
+    const nextTickets = supportTicketsRef.current.map((ticket) => {
+      if (!isUserTicketOwner(ticket, currentUser)) return ticket;
+      const latestAdminIso = getLatestAdminTimestampForTicket(ticket);
+      if (!latestAdminIso) return ticket;
+      const latestAdminMs = Date.parse(latestAdminIso);
+      const readAtIso = new Date(
+        Math.max(nowMs, Number.isFinite(latestAdminMs) ? latestAdminMs : 0)
+      ).toISOString();
+      entries[ticket.id] = readAtIso;
+      if (!ticket.userLastReadAt || ticket.userLastReadAt < readAtIso) {
+        const updated = { ...ticket, userLastReadAt: readAtIso };
+        changedTickets.push(updated);
+        return updated;
+      }
+      return ticket;
+    });
+
+    if (Object.keys(entries).length > 0) {
+      const merged = saveTicketReadEntries(currentUser.id, entries);
+      setTicketReadMap(merged);
+    }
+
+    if (changedTickets.length > 0) {
+      commitSupportTickets(nextTickets);
+      for (const ticket of changedTickets) {
+        void saveSupportTicketToFirestore(ticket).catch((err) =>
+          reportFirestoreError('tickets:markAllRead', err)
+        );
+      }
+    }
+  };
+
+  const handleOpenSupportTicketFromNotification = (ticketId: string) => {
+    setSupportNavigationRequest({ ticketId, nonce: Date.now() });
   };
 
   const handleAdminSaveCategories = (next: ServiceCategory[]) => {
@@ -1566,12 +1672,21 @@ export default function App() {
     const nowIso = new Date().toISOString();
     updateSupportTicketById(
       ticketId,
-      (ticket) => ({
-        ...ticket,
-        status,
-        ...(resolutionNote !== undefined ? { resolutionNote } : {}),
-        updatedAt: nowIso,
-      }),
+      (ticket) => {
+        const statusChanged = ticket.status !== status;
+        const noteChanged =
+          resolutionNote !== undefined &&
+          resolutionNote !== (ticket.resolutionNote ?? '');
+        return {
+          ...ticket,
+          status,
+          ...(resolutionNote !== undefined ? { resolutionNote } : {}),
+          ...(statusChanged || noteChanged
+            ? { adminStatusUpdatedAt: nowIso }
+            : {}),
+          updatedAt: nowIso,
+        };
+      },
       'admin:updateTicketStatus'
     );
   };
@@ -1694,7 +1809,14 @@ export default function App() {
 
   if (currentUser?.role === 'worker') {
     return (
-      <>
+      <SupportNotificationProvider
+        user={currentUser}
+        tickets={supportTickets}
+        localReadMap={ticketReadMap}
+        onMarkTicketRead={handleMarkSupportTicketRead}
+        onMarkAllRead={handleMarkAllSupportTicketsRead}
+        onOpenTicket={handleOpenSupportTicketFromNotification}
+      >
         <WorkerDashboardPage
           user={currentUser}
           account={currentAccount}
@@ -1703,6 +1825,7 @@ export default function App() {
           bookings={bookings}
           reviews={reviews}
           supportTickets={supportTickets}
+          supportNavigationRequest={supportNavigationRequest}
           onUpdateBookingStatus={handleUpdateBookingStatus}
           onUpdateJobProgress={handleUpdateJobProgress}
           onUpdateBookingEarnings={handleUpdateBookingEarnings}
@@ -1721,13 +1844,20 @@ export default function App() {
           onOpenInfoDialog={(dialog) => setActiveDialog(dialog)}
         />
         {renderInfoDialog()}
-      </>
+      </SupportNotificationProvider>
     );
   }
 
   if (currentUser) {
     return (
-      <>
+      <SupportNotificationProvider
+        user={currentUser}
+        tickets={supportTickets}
+        localReadMap={ticketReadMap}
+        onMarkTicketRead={handleMarkSupportTicketRead}
+        onMarkAllRead={handleMarkAllSupportTicketsRead}
+        onOpenTicket={handleOpenSupportTicketFromNotification}
+      >
         <HomePage
           user={currentUser}
           account={currentAccount}
@@ -1735,6 +1865,7 @@ export default function App() {
           bookings={bookings}
           reviews={reviews}
           supportTickets={supportTickets}
+          supportNavigationRequest={supportNavigationRequest}
           categories={categories}
           services={services}
           platformSettings={platformSettings}
@@ -1755,7 +1886,7 @@ export default function App() {
           onOpenInfoDialog={(dialog) => setActiveDialog(dialog)}
         />
         {renderInfoDialog()}
-      </>
+      </SupportNotificationProvider>
     );
   }
 

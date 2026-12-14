@@ -45,6 +45,7 @@ import { MySchedulePage, type ScheduleTab } from './MySchedulePage';
 import { RejectBookingModal } from './RejectBookingModal';
 import { ReviewsFeedbackPage, type ReviewsTab } from './ReviewsFeedbackPage';
 import { RatingDistributionBars, StarRatingDisplay } from './StarRating';
+import { useSupportNotifications } from './SupportNotificationContext';
 import type {
   ActionResult,
   ContactInfoUpdate,
@@ -91,6 +92,7 @@ interface WorkerDashboardPageProps {
   bookings: BookingRecord[];
   reviews: ReviewRecord[];
   supportTickets: SupportTicketRecord[];
+  supportNavigationRequest?: { ticketId: string; nonce: number } | null;
   onUpdateBookingStatus: (
     bookingId: string,
     status: BookingStatus,
@@ -158,6 +160,7 @@ export function WorkerDashboardPage({
   bookings,
   reviews,
   supportTickets,
+  supportNavigationRequest,
   onUpdateBookingStatus,
   onUpdateJobProgress,
   onUpdateBookingEarnings,
@@ -198,7 +201,11 @@ export function WorkerDashboardPage({
   const [supportScope, setSupportScope] = useState<{
     tab: HelpSupportTab;
     bookingId: string;
+    ticketId?: string;
+    nonce?: number;
   } | null>(null);
+  const supportNotifications = useSupportNotifications();
+  const unreadSupportRepliesCount = supportNotifications?.unreadCount ?? 0;
 
   // Status update & completion modals
   const [statusModalBooking, setStatusModalBooking] =
@@ -227,6 +234,23 @@ export function WorkerDashboardPage({
     }, 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!supportNavigationRequest) return;
+    setShowActiveJobsPage(false);
+    setMyScheduleTab(null);
+    setShowBookingRequestsPage(false);
+    setShowAllJobsPage(false);
+    setProfileSection(null);
+    setReviewsScope(null);
+    setSupportScope({
+      tab: 'tickets',
+      bookingId: '',
+      ticketId: supportNavigationRequest.ticketId,
+      nonce: supportNavigationRequest.nonce,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [supportNavigationRequest?.nonce]);
 
   const workerProfile = useMemo<WorkerProfile>(() => {
     const found = workers.find((w) => w.id === user.id);
@@ -559,7 +583,7 @@ export function WorkerDashboardPage({
   if (supportScope) {
     return (
       <HelpSupportPage
-        key={`${supportScope.tab}-${supportScope.bookingId}`}
+        key={`${supportScope.tab}-${supportScope.bookingId}-${supportScope.ticketId ?? ''}-${supportScope.nonce ?? 0}`}
         user={user}
         account={account}
         selectedCity={workerProfile.city}
@@ -568,6 +592,7 @@ export function WorkerDashboardPage({
         tickets={supportTickets}
         initialTab={supportScope.tab}
         initialBookingId={supportScope.bookingId}
+        initialTicketId={supportScope.ticketId}
         onBack={() => setSupportScope(null)}
         onOpenMyBookings={() => {
           handleResetSubViews();
@@ -870,10 +895,22 @@ export function WorkerDashboardPage({
             {
               id: 'help',
               label: 'Help & Support',
-              badgeCount: openSupportTicketCount,
-              badgeTone: 'emerald',
+              badgeCount:
+                unreadSupportRepliesCount > 0
+                  ? unreadSupportRepliesCount
+                  : openSupportTicketCount,
+              badgeTone: unreadSupportRepliesCount > 0 ? 'amber' : 'emerald',
+              badgeTitle:
+                unreadSupportRepliesCount > 0
+                  ? `${unreadSupportRepliesCount} unread reply from Support`
+                  : openSupportTicketCount > 0
+                    ? `${openSupportTicketCount} open support ticket(s)`
+                    : undefined,
               onClick: () => {
-                setSupportScope({ tab: 'contact', bookingId: '' });
+                setSupportScope({
+                  tab: unreadSupportRepliesCount > 0 ? 'tickets' : 'contact',
+                  bookingId: '',
+                });
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               },
             },

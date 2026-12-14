@@ -65,7 +65,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   supportPhone: SITE_CONFIG.contactPhone,
   currency: 'INR',
   taxPercent: 0,
-  cancellationWindowHours: 6,
+  cancellationWindowHours: 0.5,
   requireWorkerApproval: false,
   enableCoupons: false,
   maintenanceMode: false,

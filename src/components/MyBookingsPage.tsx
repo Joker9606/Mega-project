@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { HOME_SERVICES } from '../data/servicesData';
 import {
-  CANCELLATION_WINDOW_HOURS,
+  CANCELLATION_WINDOW_MINUTES,
   TIME_SLOT_OPTIONS,
   evaluateRescheduleTargetSlot,
   formatDateTimeLabel,
@@ -172,7 +172,7 @@ export function MyBookingsPage({
     message: string;
   } | null>(null);
 
-  // Live clock tick so 6-hour policy & active window stay up-to-date
+  // Live clock tick so 30-minute policy & active window stay up-to-date
   const [now, setNow] = useState<Date>(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -293,12 +293,12 @@ export function MyBookingsPage({
 
   const openCancelModal = (booking: BookingRecord) => {
     const timing = getBookingTimingInfo(booking, now);
-    if (!timing.canModifyBefore6Hrs) {
+    if (!timing.canModifyBeforeCutoff) {
       setActionToast({
         tone: 'error',
         message:
           timing.lockReason ??
-          `Cancellation is closed within ${CANCELLATION_WINDOW_HOURS} hours of the start time.`,
+          `Cancellation is closed within ${CANCELLATION_WINDOW_MINUTES} minutes of the start time.`,
       });
       return;
     }
@@ -309,12 +309,12 @@ export function MyBookingsPage({
 
   const openRescheduleModal = (booking: BookingRecord) => {
     const timing = getBookingTimingInfo(booking, now);
-    if (!timing.canModifyBefore6Hrs) {
+    if (!timing.canModifyBeforeCutoff) {
       setActionToast({
         tone: 'error',
         message:
           timing.lockReason ??
-          `Rescheduling is closed within ${CANCELLATION_WINDOW_HOURS} hours of the start time.`,
+          `Rescheduling is closed within ${CANCELLATION_WINDOW_MINUTES} minutes of the start time.`,
       });
       return;
     }
@@ -346,7 +346,7 @@ export function MyBookingsPage({
     } else {
       setActionToast({
         tone: 'error',
-        message: `Unable to cancel ${cancelTarget.id}. Cancellations must be made at least ${CANCELLATION_WINDOW_HOURS} hours before the scheduled start time.`,
+        message: `Unable to cancel ${cancelTarget.id}. Cancellations must be made at least ${CANCELLATION_WINDOW_MINUTES} minutes before the scheduled start time.`,
       });
       setCancelTargetId(null);
     }
@@ -419,7 +419,7 @@ export function MyBookingsPage({
       setRescheduleTargetId(null);
     } else {
       setRescheduleError(
-        `Rescheduling is closed within ${CANCELLATION_WINDOW_HOURS} hours of the current scheduled start time.`
+        `Rescheduling is closed within ${CANCELLATION_WINDOW_MINUTES} minutes of the current scheduled start time.`
       );
     }
   };
@@ -434,14 +434,14 @@ export function MyBookingsPage({
       return null;
     }
 
-    if (timing.canModifyBefore6Hrs) {
+    if (timing.canModifyBeforeCutoff) {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
           <span
             aria-hidden="true"
             className="h-1.5 w-1.5 rounded-full bg-emerald-500"
           />
-          <span>Cancel / reschedule open (&gt;6h left)</span>
+          <span>Cancel / reschedule open (&gt;30m left)</span>
         </span>
       );
     }
@@ -455,7 +455,7 @@ export function MyBookingsPage({
           aria-hidden="true"
           className="h-1.5 w-1.5 rounded-full bg-amber-500"
         />
-        <span>Locked (&lt;6h before start)</span>
+        <span>Locked (&lt;30m before start)</span>
       </span>
     );
   };
@@ -523,7 +523,7 @@ export function MyBookingsPage({
               View booking details, track active services, and cancel or
               reschedule at least{' '}
               <strong className="text-slate-900">
-                {CANCELLATION_WINDOW_HOURS} hours
+                {CANCELLATION_WINDOW_MINUTES} minutes
               </strong>{' '}
               before your scheduled start time.
             </p>
@@ -537,8 +537,8 @@ export function MyBookingsPage({
               i
             </span>
             <span>
-              <strong>6-Hour Rule:</strong> Cancel or reschedule free at least{' '}
-              {CANCELLATION_WINDOW_HOURS} hrs prior to start.
+              <strong>30-Minute Rule:</strong> Cancel or reschedule free at least{' '}
+              {CANCELLATION_WINDOW_MINUTES} mins prior to start.
             </span>
           </div>
         </div>
@@ -839,19 +839,19 @@ export function MyBookingsPage({
                     </button>
 
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      {/* Consumer Cancel / Reschedule with 6-hour guard */}
+                      {/* Consumer Cancel / Reschedule with 30-minute guard */}
                       {showConsumerModifyActions ? (
                         <>
                           <button
                             type="button"
-                            disabled={!timing.canModifyBefore6Hrs}
+                            disabled={!timing.canModifyBeforeCutoff}
                             title={
                               timing.lockReason ??
                               'Reschedule date or time slot'
                             }
                             onClick={() => openRescheduleModal(booking)}
                             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                              timing.canModifyBefore6Hrs
+                              timing.canModifyBeforeCutoff
                                 ? 'border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer'
                                 : 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                             }`}
@@ -860,13 +860,13 @@ export function MyBookingsPage({
                           </button>
                           <button
                             type="button"
-                            disabled={!timing.canModifyBefore6Hrs}
+                            disabled={!timing.canModifyBeforeCutoff}
                             title={
                               timing.lockReason ?? 'Cancel this booking'
                             }
                             onClick={() => openCancelModal(booking)}
                             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                              timing.canModifyBefore6Hrs
+                              timing.canModifyBeforeCutoff
                                 ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
                                 : 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                             }`}
@@ -923,14 +923,14 @@ export function MyBookingsPage({
                           {showWorkerCancelAction ? (
                             <button
                               type="button"
-                              disabled={!timing.canModifyBefore6Hrs}
+                              disabled={!timing.canModifyBeforeCutoff}
                               title={
                                 timing.lockReason ??
-                                'Cancel booking at least 6 hours before start'
+                                'Cancel booking at least 30 minutes before start'
                               }
                               onClick={() => openCancelModal(booking)}
                               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                timing.canModifyBefore6Hrs
+                                timing.canModifyBeforeCutoff
                                   ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
                                   : 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                               }`}
@@ -1085,11 +1085,11 @@ export function MyBookingsPage({
 
               {/* Modal Body */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-sm">
-                {/* Schedule & 6-Hour Rule Card */}
+                {/* Schedule & 30-Minute Rule Card */}
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Schedule &amp; 6-Hour Modification Policy
+                      Schedule &amp; 30-Minute Modification Policy
                     </h3>
                     <span className="text-xs font-semibold text-blue-700">
                       {timing.countdownLabel}
@@ -1127,19 +1127,19 @@ export function MyBookingsPage({
                     selectedBooking.status === 'Accepted') && (
                     <div
                       className={`rounded-lg border px-3 py-2.5 text-xs ${
-                        timing.canModifyBefore6Hrs
+                        timing.canModifyBeforeCutoff
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                           : 'border-amber-200 bg-amber-50 text-amber-900'
                       }`}
                     >
-                      {timing.canModifyBefore6Hrs ? (
+                      {timing.canModifyBeforeCutoff ? (
                         <span>
                           <strong>Eligible to cancel or reschedule:</strong>{' '}
                           Free changes are open until{' '}
                           <strong>
                             {timing.cutoffTime
                               ? formatDateTimeLabel(timing.cutoffTime)
-                              : '6 hours before start'}
+                              : '30 minutes before start'}
                           </strong>
                           .
                         </span>
@@ -1508,13 +1508,13 @@ export function MyBookingsPage({
                     <>
                       <button
                         type="button"
-                        disabled={!timing.canModifyBefore6Hrs}
+                        disabled={!timing.canModifyBeforeCutoff}
                         title={
                           timing.lockReason ?? 'Reschedule date or time slot'
                         }
                         onClick={() => openRescheduleModal(selectedBooking)}
                         className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-                          timing.canModifyBefore6Hrs
+                          timing.canModifyBeforeCutoff
                             ? 'bg-blue-600 text-white hover:bg-blue-700 cursor-pointer'
                             : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                         }`}
@@ -1523,11 +1523,11 @@ export function MyBookingsPage({
                       </button>
                       <button
                         type="button"
-                        disabled={!timing.canModifyBefore6Hrs}
+                        disabled={!timing.canModifyBeforeCutoff}
                         title={timing.lockReason ?? 'Cancel booking'}
                         onClick={() => openCancelModal(selectedBooking)}
                         className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-                          timing.canModifyBefore6Hrs
+                          timing.canModifyBeforeCutoff
                             ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
                             : 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                         }`}
@@ -1593,14 +1593,14 @@ export function MyBookingsPage({
                       {canWorkerCancel ? (
                         <button
                           type="button"
-                          disabled={!timing.canModifyBefore6Hrs}
+                          disabled={!timing.canModifyBeforeCutoff}
                           title={
                             timing.lockReason ??
-                            'Cancel booking at least 6 hours before start'
+                            'Cancel booking at least 30 minutes before start'
                           }
                           onClick={() => openCancelModal(selectedBooking)}
                           className={`rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-                            timing.canModifyBefore6Hrs
+                            timing.canModifyBeforeCutoff
                               ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
                               : 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                           }`}
@@ -1994,10 +1994,10 @@ export function MyBookingsPage({
             </div>
 
             {rescheduleSlotCheck?.valid &&
-            rescheduleSlotCheck.withinSixHours ? (
+            rescheduleSlotCheck.withinCutoffWindow ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                 <strong>Heads up:</strong> This selected slot starts within{' '}
-                {CANCELLATION_WINDOW_HOURS} hours. Once rescheduled, you will not
+                {CANCELLATION_WINDOW_MINUTES} minutes. Once rescheduled, you will not
                 be able to cancel or reschedule it again.
               </div>
             ) : null}

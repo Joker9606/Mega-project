@@ -95,7 +95,7 @@ export const HELP_FAQ_ITEMS: {
     id: 'faq-cancel-reschedule',
     question: 'When can I cancel or reschedule a booking?',
     answer:
-      'Bookings in Requested or Accepted status can be cancelled or rescheduled from My Bookings at least 6 hours before the scheduled start time. Within 6 hours, schedule changes are locked.',
+      'Bookings in Requested or Accepted status can be cancelled or rescheduled from My Bookings at least 30 minutes before the scheduled start time. Within 30 minutes, schedule changes are locked.',
   },
   {
     id: 'faq-complaints-vs-reports',

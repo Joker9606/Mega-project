@@ -18,8 +18,8 @@ export const TIME_SLOT_OPTIONS: TimeSlotOption[] = [
   { id: 'slot-5', label: '06:00 PM – 08:00 PM', period: 'Late Evening' },
 ];
 
-export const CANCELLATION_WINDOW_HOURS = 6;
-const SIX_HOURS_MS = CANCELLATION_WINDOW_HOURS * 60 * 60 * 1000;
+export const CANCELLATION_WINDOW_MINUTES = 30;
+const CANCELLATION_WINDOW_MS = CANCELLATION_WINDOW_MINUTES * 60 * 1000;
 
 export type BookingBucket = 'upcoming' | 'active' | 'completed' | 'cancelled';
 
@@ -29,7 +29,7 @@ export interface BookingTimingInfo {
   cutoffTime: Date | null;
   msUntilStart: number | null;
   hoursUntilStart: number | null;
-  canModifyBefore6Hrs: boolean;
+  canModifyBeforeCutoff: boolean;
   isWithinSlotWindow: boolean;
   isSlotEnded: boolean;
   lockReason: string | null;
@@ -160,7 +160,7 @@ export function getBookingTimingInfo(
       cutoffTime: null,
       msUntilStart: null,
       hoursUntilStart: null,
-      canModifyBefore6Hrs: false,
+      canModifyBeforeCutoff: false,
       isWithinSlotWindow: false,
       isSlotEnded: false,
       lockReason: isModifiableStatus
@@ -176,22 +176,22 @@ export function getBookingTimingInfo(
   const endMs = end.getTime();
   const msUntilStart = startMs - nowMs;
   const hoursUntilStart = msUntilStart / (1000 * 60 * 60);
-  const cutoffTime = new Date(startMs - SIX_HOURS_MS);
+  const cutoffTime = new Date(startMs - CANCELLATION_WINDOW_MS);
 
   const isWithinSlotWindow = nowMs >= startMs && nowMs <= endMs;
   const isSlotEnded = nowMs > endMs;
   const isModifiableStatus =
     booking.status === 'Requested' || booking.status === 'Accepted';
-  const canModifyBefore6Hrs =
-    isModifiableStatus && msUntilStart >= SIX_HOURS_MS;
+  const canModifyBeforeCutoff =
+    isModifiableStatus && msUntilStart >= CANCELLATION_WINDOW_MS;
 
   let lockReason: string | null = null;
-  if (isModifiableStatus && !canModifyBefore6Hrs) {
+  if (isModifiableStatus && !canModifyBeforeCutoff) {
     if (msUntilStart <= 0) {
       lockReason =
         'Scheduled start time has already started or passed. Cancellation and rescheduling are closed.';
     } else {
-      lockReason = `Less than ${CANCELLATION_WINDOW_HOURS} hours remain before the scheduled start time. Cancellation and rescheduling are only allowed at least ${CANCELLATION_WINDOW_HOURS} hours in advance.`;
+      lockReason = `Less than ${CANCELLATION_WINDOW_MINUTES} minutes remain before the scheduled start time. Cancellation and rescheduling are only allowed at least ${CANCELLATION_WINDOW_MINUTES} minutes in advance.`;
     }
   }
 
@@ -218,7 +218,7 @@ export function getBookingTimingInfo(
     cutoffTime,
     msUntilStart,
     hoursUntilStart,
-    canModifyBefore6Hrs,
+    canModifyBeforeCutoff,
     isWithinSlotWindow,
     isSlotEnded,
     lockReason,
@@ -263,12 +263,12 @@ export function evaluateRescheduleTargetSlot(
   isoDate: string,
   timeSlot: string,
   now: Date = new Date()
-): { valid: boolean; withinSixHours: boolean; reason?: string } {
+): { valid: boolean; withinCutoffWindow: boolean; reason?: string } {
   const range = parseBookingSlotRange(isoDate, timeSlot);
   if (!range) {
     return {
       valid: false,
-      withinSixHours: false,
+      withinCutoffWindow: false,
       reason: 'Please choose a valid date and time slot.',
     };
   }
@@ -277,14 +277,14 @@ export function evaluateRescheduleTargetSlot(
   if (msUntilStart <= 0) {
     return {
       valid: false,
-      withinSixHours: false,
+      withinCutoffWindow: false,
       reason: 'Selected slot has already started or passed. Choose a future slot.',
     };
   }
 
   return {
     valid: true,
-    withinSixHours: msUntilStart < SIX_HOURS_MS,
+    withinCutoffWindow: msUntilStart < CANCELLATION_WINDOW_MS,
   };
 }
 

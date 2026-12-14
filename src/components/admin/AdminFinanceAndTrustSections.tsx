@@ -1217,7 +1217,12 @@ export function SettingsSection({
       brandName: form.brandName.trim() || settings.brandName,
       cancellationWindowHours: Math.max(
         0,
-        Math.min(72, Number(form.cancellationWindowHours) || 6)
+        Math.min(
+          72,
+          Number.isFinite(Number(form.cancellationWindowHours))
+            ? Number(form.cancellationWindowHours)
+            : 0.5
+        )
       ),
       taxPercent: Math.max(0, Math.min(30, Number(form.taxPercent) || 0)),
       updatedAt: new Date().toISOString(),
@@ -1290,6 +1295,7 @@ export function SettingsSection({
                   type="number"
                   min={0}
                   max={72}
+                  step={0.5}
                   value={form.cancellationWindowHours}
                   onChange={(e) =>
                     setForm((p) => ({

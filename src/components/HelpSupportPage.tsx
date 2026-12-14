@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { SITE_CONFIG } from '../config/site';
 import { SERVICE_CATEGORIES, type CategoryId } from '../data/servicesData';
 import { sanitizePhone } from '../utils/authValidation';
@@ -29,8 +29,10 @@ import {
   type SupportFormErrors,
   type SupportFormValues,
 } from '../utils/support';
+import { getLatestAdminReplyForTicket } from '../utils/supportNotifications';
 import type { AuthenticatedUser } from './AuthPage';
 import { AppHeader } from './AppHeader';
+import { useSupportNotifications } from './SupportNotificationContext';
 
 export type HelpSupportTab = 'contact' | 'complaint' | 'report_worker' | 'tickets';
 
@@ -44,6 +46,7 @@ interface HelpSupportPageProps {
   initialTab?: HelpSupportTab;
   initialBookingId?: string;
   initialWorkerId?: string;
+  initialTicketId?: string;
   onBack: () => void;
   onOpenMyBookings: () => void;
   onOpenReviews?: () => void;
@@ -173,6 +176,7 @@ export function HelpSupportPage({
   initialTab = 'contact',
   initialBookingId = '',
   initialWorkerId = '',
+  initialTicketId = '',
   onBack,
   onOpenMyBookings,
   onOpenReviews,
@@ -296,7 +300,9 @@ export function HelpSupportPage({
     };
   };
 
-  const [activeTab, setActiveTab] = useState<HelpSupportTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<HelpSupportTab>(
+    initialTicketId ? 'tickets' : initialTab
+  );
   const [formValues, setFormValues] = useState<SupportFormValues>(() =>
     buildInitialForm(initialTab)
   );
@@ -312,7 +318,12 @@ export function HelpSupportPage({
     'all' | SupportTicketStatus
   >('all');
   const [ticketSearch, setTicketSearch] = useState<string>('');
-  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(
+    initialTicketId || null
+  );
+  const supportNotifications = useSupportNotifications();
+  const unreadTicketIds = supportNotifications?.unreadTicketIds ?? new Set<string>();
+  const markTicketRead = supportNotifications?.markTicketRead;
   const [followUpDraft, setFollowUpDraft] = useState<string>('');
   const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [resolutionDraft, setResolutionDraft] = useState<string>('');
@@ -395,6 +406,19 @@ export function HelpSupportPage({
     () => userTickets.find((t) => t.id === selectedTicketId) ?? null,
     [selectedTicketId, userTickets]
   );
+
+  useEffect(() => {
+    if (!initialTicketId) return;
+    setActiveTab('tickets');
+    setSelectedTicketId(initialTicketId);
+  }, [initialTicketId]);
+
+  useEffect(() => {
+    if (!selectedTicket || !markTicketRead) return;
+    if (unreadTicketIds.has(selectedTicket.id)) {
+      markTicketRead(selectedTicket.id);
+    }
+  }, [markTicketRead, selectedTicket, unreadTicketIds]);
 
   const selectedWorkerInfo = useMemo(
     () =>
@@ -715,6 +739,33 @@ export function HelpSupportPage({
           </div>
         </section>
 
+        {/* Unread Support Reply Banner */}
+        {unreadTicketIds.size > 0 && activeTab !== 'tickets' ? (
+          <div
+            role="status"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs sm:text-sm text-blue-950"
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <span className="inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-blue-600 animate-pulse" />
+              <span>
+                You have{' '}
+                <strong>
+                  {unreadTicketIds.size} ticket
+                  {unreadTicketIds.size === 1 ? '' : 's'}
+                </strong>{' '}
+                with new reply/updates from Platform Support.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => switchTab('tickets')}
+              className="self-start sm:self-auto rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer"
+            >
+              View Replies →
+            </button>
+          </div>
+        ) : null}
+
         {/* Action Feedback Toast */}
         {actionToast ? (
           <div
@@ -773,16 +824,32 @@ export function HelpSupportPage({
                       <span className="truncate font-display text-[11px] xs:text-xs sm:text-sm lg:text-[15px] font-bold leading-snug">
                         {tab.label}
                       </span>
-                      {tab.id === 'tickets' && userTickets.length > 0 ? (
-                        <span
-                          className={`shrink-0 rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold ${
-                            isActive
-                              ? 'bg-white/20 text-white'
-                              : 'bg-blue-50 text-blue-700'
-                          }`}
-                        >
-                          {userTickets.length}
-                        </span>
+                      {tab.id === 'tickets' &&
+                      (unreadTicketIds.size > 0 || userTickets.length > 0) ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {unreadTicketIds.size > 0 ? (
+                            <span
+                              className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold ${
+                                isActive
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-rose-500 text-white'
+                              }`}
+                            >
+                              {unreadTicketIds.size} new
+                            </span>
+                          ) : null}
+                          {userTickets.length > 0 ? (
+                            <span
+                              className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-blue-50 text-blue-700'
+                              }`}
+                            >
+                              {userTickets.length}
+                            </span>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
                     <p
@@ -1614,15 +1681,30 @@ export function HelpSupportPage({
                   const typeMeta = TICKET_TYPE_META[ticket.type];
                   const statusMeta = TICKET_STATUS_META[ticket.status];
                   const followUpCount = ticket.followUpNotes?.length ?? 0;
+                  const hasUnreadReply = unreadTicketIds.has(ticket.id);
+                  const latestAdminReply = getLatestAdminReplyForTicket(ticket);
 
                   return (
                     <article
                       key={ticket.id}
-                      className="min-w-0 overflow-hidden flex flex-col justify-between rounded-xl sm:rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-5 shadow-2xs hover:border-blue-200 hover:shadow-md transition-all"
+                      className={`min-w-0 overflow-hidden flex flex-col justify-between rounded-xl sm:rounded-2xl border bg-white p-3.5 sm:p-5 shadow-2xs hover:border-blue-200 hover:shadow-md transition-all ${
+                        hasUnreadReply
+                          ? 'border-blue-300 ring-1 ring-blue-100'
+                          : 'border-slate-200/90'
+                      }`}
                     >
                       <div className="space-y-2.5 sm:space-y-3 min-w-0">
                         <div className="flex items-start justify-between gap-2.5 sm:gap-3 min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                            {hasUnreadReply ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                <span
+                                  aria-hidden="true"
+                                  className="h-1.5 w-1.5 rounded-full bg-white"
+                                />
+                                New Reply
+                              </span>
+                            ) : null}
                             <span
                               className={`inline-flex items-center rounded-full border px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-semibold ${typeMeta.badgeClass}`}
                             >
@@ -1673,6 +1755,17 @@ export function HelpSupportPage({
                             </span>
                           ) : null}
                         </div>
+
+                        {latestAdminReply ? (
+                          <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 px-3 py-2 text-[11px] text-slate-700">
+                            <span className="font-semibold text-blue-800">
+                              {latestAdminReply.authorName || 'Support Team'}:
+                            </span>{' '}
+                            <span className="line-clamp-2">
+                              {latestAdminReply.message}
+                            </span>
+                          </div>
+                        ) : null}
                       </div>
 
                       <div className="mt-3.5 sm:mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -1692,6 +1785,7 @@ export function HelpSupportPage({
                             setSelectedTicketId(ticket.id);
                             setFollowUpDraft('');
                             setFollowUpError(null);
+                            markTicketRead?.(ticket.id);
                           }}
                           className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 transition-colors cursor-pointer"
                         >

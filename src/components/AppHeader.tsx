@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { BrandLogo } from './BrandLogo';
+import { SupportNotificationBell } from './SupportNotificationContext';
 
 export interface AppHeaderNavItem {
   id: string;
@@ -154,6 +155,8 @@ export function AppHeader({
             </button>
           ))}
 
+          <SupportNotificationBell variant={variant} />
+
           {profile ? (
             profile.onClick ? (
               <button
@@ -242,6 +245,7 @@ export function AppHeader({
 
         {/* Mobile & Tablet Compact Controls */}
         <div className={`flex ${compactNavVisibility} items-center gap-2 shrink-0`}>
+          <SupportNotificationBell variant={variant} />
           {onBack ? (
             <button
               type="button"

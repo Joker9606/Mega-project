@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SITE_CONFIG } from '../config/site';
 import { doCitiesMatch } from '../data/indianCities';
 import {
@@ -33,6 +33,7 @@ import { CitySelector } from './CitySelector';
 import { HelpSupportPage, type HelpSupportTab } from './HelpSupportPage';
 import { MyBookingsPage } from './MyBookingsPage';
 import { ServiceWorkersPage } from './ServiceWorkersPage';
+import { useSupportNotifications } from './SupportNotificationContext';
 import {
   UserProfilePage,
   type ActionResult,
@@ -67,6 +68,7 @@ interface HomePageProps {
   bookings: BookingRecord[];
   reviews: ReviewRecord[];
   supportTickets: SupportTicketRecord[];
+  supportNavigationRequest?: { ticketId: string; nonce: number } | null;
   categories?: ServiceCategory[];
   services?: HomeServiceItem[];
   platformSettings?: PlatformSettings;
@@ -112,6 +114,7 @@ export function HomePage({
   bookings,
   reviews,
   supportTickets,
+  supportNavigationRequest,
   categories,
   services,
   platformSettings,
@@ -152,15 +155,21 @@ export function HomePage({
     tab: HelpSupportTab;
     bookingId: string;
     workerId: string;
+    ticketId?: string;
+    nonce?: number;
   } | null>(null);
   const [bookingToast, setBookingToast] = useState<string | null>(null);
 
   const servicesSectionRef = useRef<HTMLElement | null>(null);
+  const supportNotifications = useSupportNotifications();
+  const unreadSupportRepliesCount = supportNotifications?.unreadCount ?? 0;
 
   const openHelpSupportPage = (options?: {
     tab?: HelpSupportTab;
     bookingId?: string;
     workerId?: string;
+    ticketId?: string;
+    nonce?: number;
   }) => {
     setSelectedService(null);
     setSelectedWorkerForBooking(null);
@@ -170,9 +179,20 @@ export function HomePage({
       tab: options?.tab ?? 'contact',
       bookingId: options?.bookingId ?? '',
       workerId: options?.workerId ?? '',
+      ticketId: options?.ticketId,
+      nonce: options?.nonce,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (!supportNavigationRequest) return;
+    openHelpSupportPage({
+      tab: 'tickets',
+      ticketId: supportNavigationRequest.ticketId,
+      nonce: supportNavigationRequest.nonce,
+    });
+  }, [supportNavigationRequest?.nonce]);
 
   const savedAddresses = useMemo(
     () => getAccountSavedAddresses(account),
@@ -391,7 +411,7 @@ export function HomePage({
   if (helpSupportScope) {
     return (
       <HelpSupportPage
-          key={`${helpSupportScope.tab}-${helpSupportScope.bookingId}-${helpSupportScope.workerId}`}
+          key={`${helpSupportScope.tab}-${helpSupportScope.bookingId}-${helpSupportScope.workerId}-${helpSupportScope.ticketId ?? ''}-${helpSupportScope.nonce ?? 0}`}
           user={user}
           account={account}
           selectedCity={selectedCity}
@@ -401,6 +421,7 @@ export function HomePage({
           initialTab={helpSupportScope.tab}
           initialBookingId={helpSupportScope.bookingId}
           initialWorkerId={helpSupportScope.workerId}
+          initialTicketId={helpSupportScope.ticketId}
           onBack={() => setHelpSupportScope(null)}
           onOpenMyBookings={() => {
             setHelpSupportScope(null);
@@ -591,13 +612,21 @@ export function HomePage({
             {
               id: 'help',
               label: 'Help & Support',
-              badgeCount: openSupportTicketCount,
-              badgeTone: 'emerald',
+              badgeCount:
+                unreadSupportRepliesCount > 0
+                  ? unreadSupportRepliesCount
+                  : openSupportTicketCount,
+              badgeTone: unreadSupportRepliesCount > 0 ? 'amber' : 'emerald',
               badgeTitle:
-                openSupportTicketCount > 0
-                  ? `${openSupportTicketCount} open support ticket(s)`
-                  : undefined,
-              onClick: () => openHelpSupportPage({ tab: 'contact' }),
+                unreadSupportRepliesCount > 0
+                  ? `${unreadSupportRepliesCount} unread reply from Support`
+                  : openSupportTicketCount > 0
+                    ? `${openSupportTicketCount} open support ticket(s)`
+                    : undefined,
+              onClick: () =>
+                openHelpSupportPage({
+                  tab: unreadSupportRepliesCount > 0 ? 'tickets' : 'contact',
+                }),
             },
           ]}
           profile={
