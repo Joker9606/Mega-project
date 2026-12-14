@@ -13,8 +13,12 @@ import {
   type IndianCity,
 } from '../data/indianCities';
 import {
+  getIndianPincodeStats,
   isValidIndianPincode,
+  loadIndianPincodeDirectory,
   lookupIndianPincodeOrPlace,
+  searchIndianPincodeDirectory,
+  type PincodeDirectoryStats,
 } from '../utils/pincodeLookup';
 
 interface CitySelectorProps {
@@ -59,6 +63,10 @@ export function CitySelector({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [remoteCities, setRemoteCities] = useState<IndianCity[]>([]);
+  const [directoryStats, setDirectoryStats] = useState<PincodeDirectoryStats>(
+    () => getIndianPincodeStats()
+  );
+  const [isLoadingDirectory, setIsLoadingDirectory] = useState(false);
   const [isSearchingPostal, setIsSearchingPostal] = useState(false);
   const [postalLookupError, setPostalLookupError] = useState<string | null>(
     null
@@ -143,6 +151,24 @@ export function CitySelector({
   }, [isOpen, updatePosition]);
 
   useEffect(() => {
+    if (directoryStats.isLoaded) return;
+    let active = true;
+    setIsLoadingDirectory(true);
+    loadIndianPincodeDirectory()
+      .then((stats) => {
+        if (!active) return;
+        setDirectoryStats(stats);
+        setIsLoadingDirectory(false);
+      })
+      .catch(() => {
+        if (active) setIsLoadingDirectory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [directoryStats.isLoaded]);
+
+  useEffect(() => {
     if (isOpen) {
       setSearch('');
       setRemoteCities([]);
@@ -152,12 +178,40 @@ export function CitySelector({
     }
   }, [isOpen]);
 
+  const localMatchingCities = useMemo(() => {
+    if (!search.trim()) {
+      return INDIAN_CITIES;
+    }
+    return INDIAN_CITIES.filter((city) => matchesCity(city, search));
+  }, [search]);
+
+  const directorySearchResult = useMemo(() => {
+    if (!directoryStats.isLoaded || !search.trim()) {
+      return {
+        cities: [] as IndianCity[],
+        totalMatches: directoryStats.totalLocalities,
+      };
+    }
+    return searchIndianPincodeDirectory(search, MAX_VISIBLE_RESULTS);
+  }, [directoryStats.isLoaded, directoryStats.totalLocalities, search]);
+
   useEffect(() => {
     if (!isOpen) return;
 
     const trimmed = search.trim();
     const isPin = isValidIndianPincode(trimmed);
     const alphaOnly = trimmed.replace(/[^a-zA-Z\s]/g, '').trim();
+
+    // If the offline 19k+ PIN-code directory is loaded and already found matches, skip live HTTP call
+    if (
+      directoryStats.isLoaded &&
+      (directorySearchResult.cities.length > 0 || (!isPin && alphaOnly.length < 3))
+    ) {
+      setRemoteCities([]);
+      setIsSearchingPostal(false);
+      setPostalLookupError(null);
+      return;
+    }
 
     if (!isPin && alphaOnly.length < 3) {
       setRemoteCities([]);
@@ -194,28 +248,36 @@ export function CitySelector({
       window.clearTimeout(timerId);
       controller.abort();
     };
-  }, [isOpen, search]);
-
-  const localMatchingCities = useMemo(() => {
-    if (!search.trim()) {
-      return INDIAN_CITIES;
-    }
-    return INDIAN_CITIES.filter((city) => matchesCity(city, search));
-  }, [search]);
+  }, [
+    directorySearchResult.cities.length,
+    directoryStats.isLoaded,
+    isOpen,
+    search,
+  ]);
 
   const matchingCities = useMemo(() => {
-    if (!search.trim() || remoteCities.length === 0) {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      return localMatchingCities;
+    }
+
+    const pinCities =
+      directorySearchResult.cities.length > 0
+        ? directorySearchResult.cities
+        : remoteCities;
+
+    if (pinCities.length === 0) {
       return localMatchingCities;
     }
 
     const seen = new Set<string>();
     const combined: IndianCity[] = [];
-    const isPin = isValidIndianPincode(search.trim());
+    const isDigits = /^\d{1,6}$/.test(trimmed);
 
-    // When searching a 6-digit PIN code, show the PIN-code localities first
-    const orderedSources = isPin
-      ? [...remoteCities, ...localMatchingCities]
-      : [...localMatchingCities, ...remoteCities];
+    // When searching by PIN digits, show PIN-code localities first
+    const orderedSources = isDigits
+      ? [...pinCities, ...localMatchingCities]
+      : [...localMatchingCities, ...pinCities];
 
     for (const city of orderedSources) {
       const label = formatIndianCity(city).toLowerCase();
@@ -225,14 +287,37 @@ export function CitySelector({
       }
     }
     return combined;
-  }, [localMatchingCities, remoteCities, search]);
+  }, [directorySearchResult.cities, localMatchingCities, remoteCities, search]);
 
   const visibleCities = useMemo(
     () => matchingCities.slice(0, MAX_VISIBLE_RESULTS),
     [matchingCities]
   );
 
-  const isPartialDigits = /^\d{1,5}$/.test(search.trim());
+  const totalMatchCount = useMemo(() => {
+    if (!search.trim()) {
+      return directoryStats.isLoaded
+        ? INDIAN_CITIES.length + directoryStats.totalLocalities
+        : INDIAN_CITIES.length;
+    }
+    if (directorySearchResult.totalMatches > 0) {
+      return Math.max(
+        matchingCities.length,
+        localMatchingCities.length + directorySearchResult.totalMatches
+      );
+    }
+    return matchingCities.length;
+  }, [
+    directorySearchResult.totalMatches,
+    directoryStats.isLoaded,
+    directoryStats.totalLocalities,
+    localMatchingCities.length,
+    matchingCities.length,
+    search,
+  ]);
+
+  const isPartialDigits =
+    !directoryStats.isLoaded && /^\d{1,5}$/.test(search.trim());
 
   const buttonClasses =
     variant === 'hero'
@@ -276,15 +361,19 @@ export function CitySelector({
             <span className="truncate">
               {isSearchingPostal
                 ? 'Searching all India PIN-code locations...'
-                : isPartialDigits
-                  ? 'Enter all 6 digits for PIN lookup (e.g. 411038)'
-                  : postalLookupError
-                    ? postalLookupError
-                    : `${matchingCities.length} matching ${
-                        matchingCities.length === 1 ? 'location' : 'locations'
-                      }`}
+                : isLoadingDirectory && !search.trim()
+                  ? `Loading 19,152+ PIN-code towns (${INDIAN_CITIES.length} cities ready)...`
+                  : isPartialDigits
+                    ? 'Enter all 6 digits for PIN lookup (e.g. 411038)'
+                    : postalLookupError
+                      ? postalLookupError
+                      : !search.trim() && directoryStats.isLoaded
+                        ? `${totalMatchCount.toLocaleString('en-IN')} locations (${directoryStats.totalPincodes.toLocaleString('en-IN')} PINs)`
+                        : `${totalMatchCount.toLocaleString('en-IN')} matching ${
+                            totalMatchCount === 1 ? 'location' : 'locations'
+                          }`}
             </span>
-            {!isSearchingPostal && matchingCities.length > MAX_VISIBLE_RESULTS ? (
+            {!isSearchingPostal && totalMatchCount > MAX_VISIBLE_RESULTS ? (
               <span className="shrink-0">
                 First {MAX_VISIBLE_RESULTS} — keep typing
               </span>

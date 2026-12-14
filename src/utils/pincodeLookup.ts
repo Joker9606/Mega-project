@@ -27,9 +27,34 @@ export interface PincodeLookupResult {
   error?: string;
 }
 
+export interface PincodeDirectoryStats {
+  totalPincodes: number;
+  totalLocalities: number;
+  isLoaded: boolean;
+}
+
+export interface PincodeDirectorySearchResult {
+  cities: IndianCity[];
+  totalMatches: number;
+}
+
+type RawPincodeTuple = [string, string, string, string];
+
+interface IndexedPincodeRow {
+  pin: string;
+  district: string;
+  districtLower: string;
+  state: string;
+  stateLower: string;
+  localities: string[];
+  localitiesLower: string[];
+  searchRow: string;
+}
+
 const CACHE_KEY = 'snhn_pincode_lookup_cache_v1';
 const MAX_CACHE_ENTRIES = 120;
 const REQUEST_TIMEOUT_MS = 6500;
+const DIRECTORY_URL = '/data/indian-pincodes.json';
 
 const CANONICAL_STATE_NAMES: Record<string, string> = {
   'andaman and nicobar islands': 'Andaman and Nicobar Islands',
@@ -72,6 +97,225 @@ const CANONICAL_STATE_NAMES: Record<string, string> = {
 };
 
 const memoryCache = new Map<string, IndianCity[]>();
+
+let indexedDirectory: IndexedPincodeRow[] | null = null;
+let directoryLoadPromise: Promise<PincodeDirectoryStats> | null = null;
+let directoryStats: PincodeDirectoryStats = {
+  totalPincodes: 0,
+  totalLocalities: 0,
+  isLoaded: false,
+};
+
+export function getIndianPincodeStats(): PincodeDirectoryStats {
+  return directoryStats;
+}
+
+export async function loadIndianPincodeDirectory(): Promise<PincodeDirectoryStats> {
+  if (indexedDirectory) {
+    return directoryStats;
+  }
+  if (directoryLoadPromise) {
+    return directoryLoadPromise;
+  }
+
+  directoryLoadPromise = (async () => {
+    try {
+      const response = await fetch(DIRECTORY_URL, { method: 'GET' });
+      if (!response.ok) {
+        throw new Error(`Failed to load PIN directory (${response.status})`);
+      }
+      const raw = (await response.json()) as RawPincodeTuple[];
+      if (!Array.isArray(raw)) {
+        throw new Error('Invalid PIN directory format');
+      }
+
+      let totalLocalities = 0;
+      const rows: IndexedPincodeRow[] = new Array(raw.length);
+
+      for (let i = 0; i < raw.length; i += 1) {
+        const [pin, district, state, joinedLocalities] = raw[i];
+        const localities = joinedLocalities
+          ? joinedLocalities.split('|').filter(Boolean)
+          : [district];
+        totalLocalities += localities.length;
+        const localitiesLower = localities.map((loc) => loc.toLowerCase());
+        const districtLower = district.toLowerCase();
+        const stateLower = state.toLowerCase();
+        rows[i] = {
+          pin,
+          district,
+          districtLower,
+          state,
+          stateLower,
+          localities,
+          localitiesLower,
+          searchRow: `${pin} ${districtLower} ${stateLower} ${localitiesLower.join(' ')}`,
+        };
+      }
+
+      indexedDirectory = rows;
+      directoryStats = {
+        totalPincodes: rows.length,
+        totalLocalities,
+        isLoaded: true,
+      };
+      return directoryStats;
+    } catch {
+      return directoryStats;
+    } finally {
+      directoryLoadPromise = null;
+    }
+  })();
+
+  return directoryLoadPromise;
+}
+
+export function searchIndianPincodeDirectory(
+  rawQuery: string,
+  limit = 100
+): PincodeDirectorySearchResult {
+  if (!indexedDirectory) {
+    return { cities: [], totalMatches: 0 };
+  }
+
+  const trimmed = rawQuery.trim().toLowerCase();
+  if (!trimmed) {
+    return {
+      cities: [],
+      totalMatches: directoryStats.totalLocalities,
+    };
+  }
+
+  const isDigitsOnly = /^\d{1,6}$/.test(trimmed);
+  const tokens = trimmed.split(/[\s,]+/).filter(Boolean);
+
+  if (isDigitsOnly) {
+    const exactMatch = trimmed.length === 6;
+    const collected: IndianCity[] = [];
+    let totalMatches = 0;
+
+    for (let i = 0; i < indexedDirectory.length; i += 1) {
+      const row = indexedDirectory[i];
+      if (!row.pin.startsWith(trimmed)) continue;
+
+      if (exactMatch) {
+        const hasDistrictNamedLoc = row.localitiesLower.includes(
+          row.districtLower
+        );
+        if (!hasDistrictNamedLoc && row.district) {
+          totalMatches += 1;
+          if (collected.length < limit) {
+            collected.push({
+              name: row.district,
+              district: row.district,
+              state: row.state,
+              pincode: row.pin,
+            });
+          }
+        }
+        for (let j = 0; j < row.localities.length; j += 1) {
+          totalMatches += 1;
+          if (collected.length < limit) {
+            collected.push({
+              name: row.localities[j],
+              district: row.district,
+              state: row.state,
+              pincode: row.pin,
+            });
+          }
+        }
+      } else {
+        totalMatches += row.localities.length;
+        if (collected.length < limit) {
+          collected.push({
+            name: row.localities[0] ?? row.district,
+            district: row.district,
+            state: row.state,
+            pincode: row.pin,
+          });
+        }
+      }
+    }
+
+    return { cities: collected, totalMatches };
+  }
+
+  const tierExact: IndianCity[] = [];
+  const tierPrefix: IndianCity[] = [];
+  const tierLocality: IndianCity[] = [];
+  const tierDistrictOrState: IndianCity[] = [];
+  let totalMatches = 0;
+
+  for (let i = 0; i < indexedDirectory.length; i += 1) {
+    const row = indexedDirectory[i];
+    let allTokensMatch = true;
+    for (let t = 0; t < tokens.length; t += 1) {
+      if (!row.searchRow.includes(tokens[t])) {
+        allTokensMatch = false;
+        break;
+      }
+    }
+    if (!allTokensMatch) continue;
+
+    let rowMatchedLocality = false;
+
+    for (let j = 0; j < row.localities.length; j += 1) {
+      const locLower = row.localitiesLower[j];
+      const matchesLocality = tokens.some(
+        (tok) => tok.length >= 2 && locLower.includes(tok)
+      );
+      if (!matchesLocality) continue;
+
+      rowMatchedLocality = true;
+      totalMatches += 1;
+
+      if (
+        tierExact.length +
+          tierPrefix.length +
+          tierLocality.length >=
+        limit * 2
+      ) {
+        continue;
+      }
+
+      const cityObj: IndianCity = {
+        name: row.localities[j],
+        district: row.district,
+        state: row.state,
+        pincode: row.pin,
+      };
+
+      if (locLower === trimmed) {
+        tierExact.push(cityObj);
+      } else if (locLower.startsWith(trimmed)) {
+        tierPrefix.push(cityObj);
+      } else {
+        tierLocality.push(cityObj);
+      }
+    }
+
+    if (!rowMatchedLocality) {
+      totalMatches += 1;
+      if (tierDistrictOrState.length < limit) {
+        tierDistrictOrState.push({
+          name: row.localities[0] ?? row.district,
+          district: row.district,
+          state: row.state,
+          pincode: row.pin,
+        });
+      }
+    }
+  }
+
+  const combined = [
+    ...tierExact,
+    ...tierPrefix,
+    ...tierLocality,
+    ...tierDistrictOrState,
+  ].slice(0, limit);
+
+  return { cities: combined, totalMatches };
+}
 
 function loadPersistedCache(): Record<string, IndianCity[]> {
   if (typeof window === 'undefined') return {};
