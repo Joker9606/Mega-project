@@ -85,7 +85,7 @@ const SUPPORT_TABS: {
 ];
 
 function getInputClasses(hasError: boolean): string {
-  return `w-full rounded-xl border px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2 ${
+  return `w-full min-w-0 max-w-full rounded-xl border px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2 ${
     hasError
       ? 'border-red-500 bg-red-50/30 focus:border-red-500 focus:ring-red-500/20'
       : 'border-slate-200 bg-white hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15'
@@ -191,6 +191,11 @@ export function HelpSupportPage({
     return bookings.filter((bk) => bk.customerIdentifier === user.identifier);
   }, [bookings, user.id, user.identifier, user.role]);
 
+  const completedWorkerBookings = useMemo(
+    () => userBookings.filter((bk) => bk.status === 'Completed'),
+    [userBookings]
+  );
+
   const initialMatchedBooking = useMemo(
     () => userBookings.find((bk) => bk.id === initialBookingId) ?? null,
     [initialBookingId, userBookings]
@@ -250,6 +255,13 @@ export function HelpSupportPage({
         ? initialMatchedBooking.workerId
         : '');
 
+    const resolvedBookingId =
+      type === 'complaint' &&
+      user.role === 'worker' &&
+      initialMatchedBooking?.status !== 'Completed'
+        ? ''
+        : initialMatchedBooking?.id ?? '';
+
     return {
       type,
       category: defaultCategory,
@@ -262,7 +274,7 @@ export function HelpSupportPage({
       preferredContactMethod: 'In-App Updates',
       contactEmail: account?.email ?? '',
       contactPhone: account?.phone ?? '',
-      bookingId: initialMatchedBooking?.id ?? '',
+      bookingId: resolvedBookingId,
       desiredResolution: COMPLAINT_RESOLUTIONS[0],
       reportedWorkerId: resolvedWorkerId,
       incidentDate: initialMatchedBooking?.date ?? todayIso,
@@ -390,16 +402,23 @@ export function HelpSupportPage({
             ? COMPLAINT_CATEGORIES[0]
             : WORKER_REPORT_REASONS[0].label;
 
-      setFormValues((prev) => ({
-        ...prev,
-        type: nextType,
-        category: nextDefaultCategory,
-        priority:
-          nextType === 'report_worker'
-            ? WORKER_REPORT_REASONS[0].suggestedPriority
-            : 'Normal',
-        goodFaithConfirmed: false,
-      }));
+      setFormValues((prev) => {
+        const keepBooking =
+          nextType !== 'complaint' ||
+          user.role !== 'worker' ||
+          completedWorkerBookings.some((bk) => bk.id === prev.bookingId);
+        return {
+          ...prev,
+          type: nextType,
+          category: nextDefaultCategory,
+          priority:
+            nextType === 'report_worker'
+              ? WORKER_REPORT_REASONS[0].suggestedPriority
+              : 'Normal',
+          bookingId: keepBooking ? prev.bookingId : '',
+          goodFaithConfirmed: false,
+        };
+      });
     }
   };
 
@@ -414,11 +433,18 @@ export function HelpSupportPage({
           ? match.workerId
           : prev.reportedWorkerId,
     }));
+    setFormErrors((prev) => ({
+      ...prev,
+      bookingId: undefined,
+    }));
   };
 
   const handleSubmitForm = (e: FormEvent) => {
     e.preventDefault();
-    const errors = validateSupportSubmission(formValues, todayIso);
+    const errors = validateSupportSubmission(formValues, todayIso, {
+      userRole: user.role,
+      bookings: userBookings,
+    });
     setFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -537,6 +563,15 @@ export function HelpSupportPage({
       (bk) => bk.workerId === formValues.reportedWorkerId
     );
   }, [formValues.reportedWorkerId, userBookings]);
+
+  const isWorkerComplaint = user.role === 'worker' && activeTab === 'complaint';
+  const isWorkerComplaintBlocked =
+    isWorkerComplaint && completedWorkerBookings.length === 0;
+  const complaintBookingOptions = isWorkerComplaint
+    ? completedWorkerBookings
+    : activeTab === 'report_worker'
+      ? bookingsForSelectedWorker
+      : userBookings;
 
   return (
     <div className="min-h-dvh flex flex-col bg-slate-50/60 text-slate-900">
@@ -678,7 +713,7 @@ export function HelpSupportPage({
                   type="button"
                   onClick={() => switchTab(tab.id)}
                   aria-pressed={isActive}
-                  className={`flex flex-col sm:flex-row items-start gap-2 sm:gap-3 rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 lg:p-4 text-left transition-all cursor-pointer ${
+                  className={`min-w-0 w-full overflow-hidden flex flex-col sm:flex-row items-start gap-2 sm:gap-3 rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 lg:p-4 text-left transition-all cursor-pointer ${
                     isActive
                       ? 'border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-600/20'
                       : 'border-slate-200/90 bg-white text-slate-800 hover:border-blue-300 hover:bg-blue-50/40'
@@ -693,9 +728,9 @@ export function HelpSupportPage({
                   >
                     <TabIcon id={tab.id} />
                   </span>
-                  <div className="min-w-0 w-full flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-display text-[11px] xs:text-xs sm:text-sm lg:text-[15px] font-bold leading-snug">
+                  <div className="min-w-0 w-full sm:w-auto sm:flex-1">
+                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                      <span className="truncate font-display text-[11px] xs:text-xs sm:text-sm lg:text-[15px] font-bold leading-snug">
                         {tab.label}
                       </span>
                       {tab.id === 'tickets' && userTickets.length > 0 ? (
@@ -728,7 +763,7 @@ export function HelpSupportPage({
         {activeTab !== 'tickets' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
             {/* Main Submission Form */}
-            <section className="lg:col-span-8 rounded-xl sm:rounded-2xl border border-slate-200/90 bg-white p-3.5 xs:p-4 sm:p-6 lg:p-7 shadow-2xs">
+            <section className="lg:col-span-8 min-w-0 overflow-hidden rounded-xl sm:rounded-2xl border border-slate-200/90 bg-white p-3.5 xs:p-4 sm:p-6 lg:p-7 shadow-2xs">
               <div className="pb-5 border-b border-slate-100">
                 <span
                   className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -754,6 +789,20 @@ export function HelpSupportPage({
               </div>
 
               <form onSubmit={handleSubmitForm} noValidate className="mt-5 space-y-5">
+                {isWorkerComplaintBlocked ? (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs sm:text-sm text-amber-900"
+                  >
+                    <strong className="font-semibold">
+                      Job completion required:
+                    </strong>{' '}
+                    Workers cannot raise a complaint before a job is completed.
+                    Once you mark a job as Completed, you can select it here to
+                    submit a complaint.
+                  </div>
+                ) : null}
+
                 {/* Report Worker: Worker Selector */}
                 {activeTab === 'report_worker' ? (
                   <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 space-y-3">
@@ -847,7 +896,7 @@ export function HelpSupportPage({
 
                 {/* Category & Priority Row */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="support-category"
                       className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
@@ -917,7 +966,7 @@ export function HelpSupportPage({
                     ) : null}
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="support-priority"
                       className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
@@ -944,36 +993,45 @@ export function HelpSupportPage({
 
                 {/* Linked Booking & Incident Date / Resolution */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="support-booking"
                       className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
                     >
-                      Related Booking (Optional)
+                      {isWorkerComplaint
+                        ? 'Completed Job *'
+                        : 'Related Booking (Optional)'}
                     </label>
                     <select
                       id="support-booking"
                       value={formValues.bookingId}
+                      disabled={isWorkerComplaintBlocked}
                       onChange={(e) => handleBookingChange(e.target.value)}
-                      className={getInputClasses(false)}
+                      className={getInputClasses(Boolean(formErrors.bookingId))}
                     >
                       <option value="">
-                        -- No specific booking selected --
+                        {isWorkerComplaint
+                          ? completedWorkerBookings.length > 0
+                            ? '-- Select a completed job --'
+                            : '-- No completed jobs available --'
+                          : '-- No specific booking selected --'}
                       </option>
-                      {(activeTab === 'report_worker'
-                        ? bookingsForSelectedWorker
-                        : userBookings
-                      ).map((bk) => (
+                      {complaintBookingOptions.map((bk) => (
                         <option key={bk.id} value={bk.id}>
                           {bk.id} · {bk.serviceTitle} ({bk.formattedDate} ·{' '}
                           {bk.status})
                         </option>
                       ))}
                     </select>
+                    {formErrors.bookingId ? (
+                      <p className="mt-1 text-xs font-medium text-red-600">
+                        {formErrors.bookingId}
+                      </p>
+                    ) : null}
                   </div>
 
                   {activeTab === 'contact' ? (
-                    <div>
+                    <div className="min-w-0">
                       <label
                         htmlFor="support-contact-method"
                         className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
@@ -1000,7 +1058,7 @@ export function HelpSupportPage({
                       </select>
                     </div>
                   ) : (
-                    <div>
+                    <div className="min-w-0">
                       <label
                         htmlFor="support-incident-date"
                         className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
@@ -1038,7 +1096,7 @@ export function HelpSupportPage({
                 {/* Contact Details for Contact Support */}
                 {activeTab === 'contact' ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
+                    <div className="min-w-0">
                       <label
                         htmlFor="support-email"
                         className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
@@ -1074,7 +1132,7 @@ export function HelpSupportPage({
                       ) : null}
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label
                         htmlFor="support-phone"
                         className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
@@ -1301,12 +1359,14 @@ export function HelpSupportPage({
                   <button
                     type="submit"
                     disabled={
-                      activeTab === 'report_worker' &&
-                      reportableWorkers.length === 0
+                      (activeTab === 'report_worker' &&
+                        reportableWorkers.length === 0) ||
+                      isWorkerComplaintBlocked
                     }
                     className={`w-full sm:w-auto rounded-xl px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-all ${
-                      activeTab === 'report_worker' &&
-                      reportableWorkers.length === 0
+                      (activeTab === 'report_worker' &&
+                        reportableWorkers.length === 0) ||
+                      isWorkerComplaintBlocked
                         ? 'bg-slate-300 cursor-not-allowed'
                         : activeTab === 'report_worker'
                           ? 'bg-rose-600 hover:bg-rose-700 cursor-pointer'
@@ -1326,7 +1386,7 @@ export function HelpSupportPage({
             </section>
 
             {/* Right Sidebar: Direct Contact Info + Quick FAQs */}
-            <aside className="lg:col-span-4 space-y-5">
+            <aside className="lg:col-span-4 min-w-0 space-y-5">
               {/* Direct Contact Channels Card */}
               <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs space-y-3">
                 <h3 className="font-display text-base font-bold text-slate-900">
@@ -1513,11 +1573,11 @@ export function HelpSupportPage({
                   return (
                     <article
                       key={ticket.id}
-                      className="flex flex-col justify-between rounded-xl sm:rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-5 shadow-2xs hover:border-blue-200 hover:shadow-md transition-all"
+                      className="min-w-0 overflow-hidden flex flex-col justify-between rounded-xl sm:rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-5 shadow-2xs hover:border-blue-200 hover:shadow-md transition-all"
                     >
-                      <div className="space-y-2.5 sm:space-y-3">
-                        <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <div className="space-y-2.5 sm:space-y-3 min-w-0">
+                        <div className="flex items-start justify-between gap-2.5 sm:gap-3 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                             <span
                               className={`inline-flex items-center rounded-full border px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-[11px] font-semibold ${typeMeta.badgeClass}`}
                             >

@@ -82,7 +82,7 @@ const NAV_GROUPS: AdminNavItem['group'][] = [
 
 const PAGE_DESCRIPTIONS: Record<AdminPageId, string> = {
   dashboard: 'Platform-wide bookings, revenue, customers, and worker operations.',
-  users: 'View, edit, block, and manage registered customer accounts.',
+  users: 'View, block, and manage registered customer accounts.',
   workers: 'Approve, reject, verify identity badges, and manage service workers.',
   services: 'Add, edit, and control active marketplace services.',
   categories: 'Organize and configure service categories across cities.',
@@ -118,10 +118,6 @@ interface AdminDashboardPageProps {
     accountId: string,
     blocked: boolean,
     reason?: string
-  ) => void;
-  onUpdateCustomerAccount: (
-    accountId: string,
-    updates: { name: string; phone: string; city: string }
   ) => void;
   onApproveWorker: (
     workerId: string,
@@ -167,7 +163,6 @@ export function AdminDashboardPage({
   onSavePlatformSettings,
   onResetCatalogDefaults,
   onToggleBlockAccount,
-  onUpdateCustomerAccount,
   onApproveWorker,
   onToggleVerifyWorker,
   onToggleWorkerAvailability,
@@ -648,7 +643,6 @@ export function AdminDashboardPage({
             customers={customers}
             bookings={bookings}
             onToggleBlockAccount={onToggleBlockAccount}
-            onUpdateCustomerAccount={onUpdateCustomerAccount}
             onDeleteAccount={onDeleteAccount}
           />
         );

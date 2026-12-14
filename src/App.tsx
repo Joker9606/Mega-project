@@ -1441,24 +1441,6 @@ export default function App() {
     );
   };
 
-  const handleAdminUpdateCustomerAccount = (
-    accountId: string,
-    updates: { name: string; phone: string; city: string }
-  ) => {
-    const nowIso = new Date().toISOString();
-    updateAccountById(
-      accountId,
-      (acc) => ({
-        ...acc,
-        name: updates.name,
-        phone: updates.phone,
-        city: updates.city,
-        updatedAt: nowIso,
-      }),
-      'admin:updateCustomer'
-    );
-  };
-
   const handleAdminApproveWorker = (
     workerId: string,
     status: WorkerApprovalStatus,
@@ -1698,7 +1680,6 @@ export default function App() {
         onSavePlatformSettings={handleAdminSaveSettings}
         onResetCatalogDefaults={handleAdminResetCatalog}
         onToggleBlockAccount={handleAdminToggleBlockAccount}
-        onUpdateCustomerAccount={handleAdminUpdateCustomerAccount}
         onApproveWorker={handleAdminApproveWorker}
         onToggleVerifyWorker={handleAdminToggleVerifyWorker}
         onToggleWorkerAvailability={handleAdminToggleWorkerAvailability}

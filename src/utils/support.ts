@@ -1,5 +1,10 @@
-import { validateEmail, validatePhone } from './authValidation';
+import {
+  validateEmail,
+  validatePhone,
+  type AuthenticatedRole,
+} from './authValidation';
 import type {
+  BookingRecord,
   PreferredContactMethod,
   SupportPriority,
   SupportTicketStatus,
@@ -193,6 +198,7 @@ export type SupportFormField =
   | 'category'
   | 'subject'
   | 'description'
+  | 'bookingId'
   | 'contactEmail'
   | 'contactPhone'
   | 'reportedWorkerId'
@@ -210,7 +216,11 @@ export function generateTicketId(type: SupportTicketType): string {
 
 export function validateSupportSubmission(
   values: SupportFormValues,
-  todayIso: string
+  todayIso: string,
+  options?: {
+    userRole?: AuthenticatedRole;
+    bookings?: BookingRecord[];
+  }
 ): SupportFormErrors {
   const errors: SupportFormErrors = {};
 
@@ -258,6 +268,20 @@ export function validateSupportSubmission(
   if (values.type === 'complaint' || values.type === 'report_worker') {
     if (values.incidentDate && values.incidentDate > todayIso) {
       errors.incidentDate = 'Incident date cannot be in the future.';
+    }
+  }
+
+  if (values.type === 'complaint' && options?.userRole === 'worker') {
+    const selectedId = values.bookingId.trim();
+    if (!selectedId) {
+      errors.bookingId =
+        'Workers can only raise a complaint after a job is completed. Select a completed job.';
+    } else if (options.bookings) {
+      const matched = options.bookings.find((bk) => bk.id === selectedId);
+      if (!matched || matched.status !== 'Completed') {
+        errors.bookingId =
+          'Complaints cannot be raised before the completion of the job.';
+      }
     }
   }
 

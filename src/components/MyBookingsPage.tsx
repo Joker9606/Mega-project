@@ -1640,20 +1640,23 @@ export function MyBookingsPage({
                   ) : null}
                   {onOpenHelpSupport ? (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const targetId = selectedBooking.id;
-                          setSelectedBookingId(null);
-                          onOpenHelpSupport({
-                            tab: 'complaint',
-                            bookingId: targetId,
-                          });
-                        }}
-                        className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-800 hover:bg-amber-100 transition-colors cursor-pointer"
-                      >
-                        Raise Complaint
-                      </button>
+                      {user.role !== 'worker' ||
+                      selectedBooking.status === 'Completed' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetId = selectedBooking.id;
+                            setSelectedBookingId(null);
+                            onOpenHelpSupport({
+                              tab: 'complaint',
+                              bookingId: targetId,
+                            });
+                          }}
+                          className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-800 hover:bg-amber-100 transition-colors cursor-pointer"
+                        >
+                          Raise Complaint
+                        </button>
+                      ) : null}
                       {user.role === 'consumer' ? (
                         <button
                           type="button"
