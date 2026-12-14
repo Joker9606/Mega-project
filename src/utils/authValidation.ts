@@ -187,6 +187,9 @@ export function validatePassword(value: string): string | undefined {
   if (!value) {
     return 'Password is required.';
   }
+  if (value.length <= 8) {
+    return 'Password must contain more than 8 characters.';
+  }
   if (!PASSWORD_COMPLEXITY_REGEX.test(value)) {
     return 'Password must combine both letters and numbers.';
   }
