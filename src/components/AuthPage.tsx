@@ -862,15 +862,6 @@ export function AuthPage({
     role === 'consumer' ? consumerForm.city : workerForm.city;
 
   const isWorker = role === 'worker';
-  const showcaseCategories = activeCategories.slice(0, 6);
-  const categoryChipColors = [
-    'bg-amber-400/20 text-amber-100 border-amber-300/30',
-    'bg-cyan-400/20 text-cyan-50 border-cyan-300/30',
-    'bg-emerald-400/20 text-emerald-50 border-emerald-300/30',
-    'bg-rose-400/20 text-rose-50 border-rose-300/30',
-    'bg-violet-400/20 text-violet-50 border-violet-300/30',
-    'bg-sky-400/20 text-sky-50 border-sky-300/30',
-  ];
 
   return (
     <div className="relative min-h-dvh flex flex-col overflow-x-hidden bg-gradient-to-br from-sky-50 via-indigo-50/70 to-emerald-50/80 text-slate-900">
@@ -912,149 +903,19 @@ export function AuthPage({
         </div>
       </header>
 
-      {/* Colorful Split / Centered Auth Container */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-3.5 xs:px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-12">
-        <div className="w-full max-w-lg lg:max-w-5xl rounded-2xl sm:rounded-3xl border border-white/80 bg-white/95 backdrop-blur-xl shadow-2xl shadow-indigo-950/10 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-          {/* Colorful Left Showcase Panel (Desktop) */}
-          <aside
-            className={`hidden lg:flex lg:col-span-5 relative flex-col justify-between p-8 xl:p-10 text-white overflow-hidden transition-colors duration-300 ${
-              isWorker
-                ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-600'
-                : 'bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600'
-            }`}
-          >
-            {/* Decorative Colorful Glows */}
+      {/* Centered Auth Card */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-3.5 xs:px-4 sm:px-6 lg:px-8 py-7 sm:py-12">
+        <div className="w-full max-w-lg">
+          <div className="rounded-xl sm:rounded-2xl border border-white/80 bg-white/95 backdrop-blur-xl shadow-2xl shadow-indigo-950/10 overflow-hidden">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-16 -right-16 h-56 w-56 rounded-full bg-white/15 blur-2xl"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-20 -left-16 h-64 w-64 rounded-full bg-amber-300/20 blur-2xl"
-            />
-
-            <div className="relative z-10">
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3.5 py-1 text-xs font-semibold tracking-wide backdrop-blur-sm">
-                <span className="h-2 w-2 rounded-full bg-amber-300" />
-                {isWorker ? 'Worker Partner Portal' : 'Neighborhood Access'}
-              </span>
-
-              <h2 className="mt-6 font-display text-3xl font-extrabold tracking-tight leading-tight">
-                {mode === 'login'
-                  ? 'Pick up right where you left off.'
-                  : isWorker
-                    ? 'Turn your local skills into steady work.'
-                    : 'Trusted local help, right in your city.'}
-              </h2>
-
-              <p className="mt-3 text-sm leading-relaxed text-white/85">
-                {mode === 'login'
-                  ? 'Sign in to manage bookings, view service requests, and stay connected with your local community.'
-                  : isWorker
-                    ? 'Create your verified service profile, choose your category, and receive direct bookings nearby.'
-                    : 'Join in seconds to discover real available professionals across Indian cities.'}
-              </p>
-
-              {/* Colorful Service Category Pills */}
-              {showcaseCategories.length > 0 && (
-                <div className="mt-7">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-white/75 mb-2.5">
-                    Popular Service Categories
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {showcaseCategories.map((cat, idx) => (
-                      <span
-                        key={cat.id}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium backdrop-blur-xs ${
-                          categoryChipColors[idx % categoryChipColors.length]
-                        }`}
-                      >
-                        {cat.name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Feature Cards */}
-            <div className="relative z-10 mt-8 space-y-2.5">
-              <div className="flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-sm">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400/25 text-amber-200">
-                  <svg
-                    aria-hidden="true"
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-                    <circle cx="12" cy="10" r="3" />
-                  </svg>
-                </span>
-                <div className="text-xs">
-                  <div className="font-semibold text-white">
-                    Pan-India City Matching
-                  </div>
-                  <div className="text-white/75">
-                    Real local professionals filtered by your city
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-sm">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-400/25 text-emerald-200">
-                  <svg
-                    aria-hidden="true"
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
-                </span>
-                <div className="text-xs">
-                  <div className="font-semibold text-white">
-                    Verified Two-Sided Accounts
-                  </div>
-                  <div className="text-white/75">
-                    Dedicated Consumer and Worker dashboards
-                  </div>
-                </div>
-              </div>
-            </div>
-          </aside>
-
-          {/* Right Form Panel */}
-          <div className="lg:col-span-7 flex flex-col">
-            {/* Colorful Top Accent Banner (Mobile / Tablet) */}
-            <div
-              className={`lg:hidden px-4 xs:px-5 py-3.5 text-white ${
+              className={`h-1.5 w-full ${
                 isWorker
-                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600'
-                  : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600'
+                  ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500'
+                  : 'bg-gradient-to-r from-blue-600 via-indigo-500 to-violet-500'
               }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                  {isWorker ? 'Worker Portal' : 'Consumer Access'}
-                </span>
-                <span className="text-[11px] font-medium text-white/85">
-                  {mode === 'login' ? 'Account Sign In' : 'New Registration'}
-                </span>
-              </div>
-            </div>
-
-            <div className="p-4 xs:p-5 sm:p-8 flex-1">
+            />
+            <div className="p-4 xs:p-5 sm:p-8">
               {/* Mode Switcher: Register | Log In */}
               <div
                 role="tablist"
