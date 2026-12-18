@@ -44,7 +44,6 @@ import {
   type StoredAccount,
 } from '../utils/networkStore';
 import { BrandLogo } from './BrandLogo';
-import { AuthShowcasePanel } from './AuthShowcasePanel';
 import { CitySelector } from './CitySelector';
 
 export interface AuthenticatedUser {
@@ -99,19 +98,14 @@ const INITIAL_LOGIN: LoginValues = {
   password: '',
 };
 
-function getInputClasses(
-  hasError: boolean,
-  extraRightPadding = false,
-  extraLeftPadding = false
-): string {
+function getInputClasses(hasError: boolean, extraRightPadding = false): string {
   const base =
-    'w-full rounded-xl border py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2';
-  const leftPad = extraLeftPadding ? 'pl-10' : 'pl-3.5';
-  const rightPad = extraRightPadding ? 'pr-11' : 'pr-3.5';
+    'w-full rounded-xl border px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2';
+  const padding = extraRightPadding ? 'pr-11' : '';
   const state = hasError
     ? 'border-red-500 bg-red-50/30 focus:border-red-500 focus:ring-red-500/20'
     : 'border-slate-200 bg-white hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15';
-  return `${base} ${leftPad} ${rightPad} ${state}`;
+  return `${base} ${padding} ${state}`;
 }
 
 interface FieldWrapperProps {
@@ -175,7 +169,6 @@ interface PasswordInputProps {
   autoComplete: string;
   hasError: boolean;
   showPassword: boolean;
-  showLeadingIcon?: boolean;
   onToggleShow: () => void;
   onChange: (value: string) => void;
   onBlur: () => void;
@@ -188,32 +181,12 @@ function PasswordInput({
   autoComplete,
   hasError,
   showPassword,
-  showLeadingIcon = false,
   onToggleShow,
   onChange,
   onBlur,
 }: PasswordInputProps) {
   return (
     <div className="relative">
-      {showLeadingIcon ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"
-        >
-          <svg
-            className="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-          </svg>
-        </span>
-      ) : null}
       <input
         id={id}
         type={showPassword ? 'text' : 'password'}
@@ -224,7 +197,7 @@ function PasswordInput({
         aria-describedby={hasError ? `${id}-error` : undefined}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
-        className={getInputClasses(hasError, true, showLeadingIcon)}
+        className={getInputClasses(hasError, true)}
       />
       <button
         type="button"
@@ -888,19 +861,32 @@ export function AuthPage({
   const activeCity =
     role === 'consumer' ? consumerForm.city : workerForm.city;
 
+  const isWorker = role === 'worker';
+  const showcaseCategories = activeCategories.slice(0, 6);
+  const categoryChipColors = [
+    'bg-amber-400/20 text-amber-100 border-amber-300/30',
+    'bg-cyan-400/20 text-cyan-50 border-cyan-300/30',
+    'bg-emerald-400/20 text-emerald-50 border-emerald-300/30',
+    'bg-rose-400/20 text-rose-50 border-rose-300/30',
+    'bg-violet-400/20 text-violet-50 border-violet-300/30',
+    'bg-sky-400/20 text-sky-50 border-sky-300/30',
+  ];
+
   return (
-    <div className="relative min-h-dvh flex flex-col bg-white text-slate-900">
+    <div className="relative min-h-dvh flex flex-col overflow-x-hidden bg-gradient-to-br from-sky-50 via-indigo-50/70 to-emerald-50/80 text-slate-900">
+      {/* Colorful Ambient Gradient Orbs & Texture */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[480px] bg-[radial-gradient(ellipse_75%_60%_at_50%_-10%,rgba(37,99,235,0.1),rgba(59,130,246,0.03)_55%,transparent)]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[420px] opacity-30 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_70%_70%_at_50%_30%,#000_25%,transparent_100%)]"
-      />
+        className="pointer-events-none fixed inset-0 -z-0 overflow-hidden"
+      >
+        <div className="absolute -top-28 -left-24 h-96 w-96 rounded-full bg-gradient-to-br from-blue-400/30 via-indigo-400/25 to-violet-400/20 blur-3xl" />
+        <div className="absolute top-1/4 -right-24 h-96 w-96 rounded-full bg-gradient-to-br from-emerald-400/25 via-teal-400/25 to-cyan-400/20 blur-3xl" />
+        <div className="absolute -bottom-24 left-1/3 h-80 w-80 rounded-full bg-gradient-to-tr from-amber-300/25 via-rose-300/20 to-fuchsia-300/20 blur-3xl" />
+        <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(#94a3b8_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_75%_75%_at_50%_40%,#000_25%,transparent_100%)]" />
+      </div>
 
       {/* Top Bar */}
-      <header className="relative z-10 w-full border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
+      <header className="relative z-10 w-full border-b border-indigo-200/60 bg-white/80 backdrop-blur-md">
         <div className="mx-auto max-w-6xl xl:max-w-7xl px-3.5 xs:px-4 sm:px-6 lg:px-8 py-3 sm:py-3.5 lg:py-4 flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <BrandLogo
@@ -917,7 +903,7 @@ export function AuthPage({
               if (summary) void signOutFirebase();
               onBackHome();
             }}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-medium text-slate-700 shadow-2xs hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-700 transition-all cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-200/80 bg-gradient-to-r from-white to-indigo-50/80 px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold text-indigo-700 shadow-2xs hover:border-indigo-300 hover:from-blue-50 hover:to-indigo-100/80 transition-all cursor-pointer"
           >
             <span aria-hidden="true">←</span>
             <span className="hidden xs:inline">Back to Home</span>
@@ -926,166 +912,299 @@ export function AuthPage({
         </div>
       </header>
 
-      {/* Two-Column Relatable Auth Layout */}
+      {/* Colorful Split / Centered Auth Container */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-3.5 xs:px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-12">
-        <div className="mx-auto w-full max-w-6xl grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
-          <div className="lg:col-span-6">
-            <AuthShowcasePanel mode={mode} role={role} variant="desktop" />
-          </div>
-
-          <div className="lg:col-span-6 w-full max-w-lg mx-auto">
-            <AuthShowcasePanel mode={mode} role={role} variant="mobile" />
-            <div className="rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white p-4 xs:p-5 sm:p-8 shadow-xl shadow-slate-900/5">
-            {/* Mode Switcher: Register | Log In */}
+        <div className="w-full max-w-lg lg:max-w-5xl rounded-2xl sm:rounded-3xl border border-white/80 bg-white/95 backdrop-blur-xl shadow-2xl shadow-indigo-950/10 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+          {/* Colorful Left Showcase Panel (Desktop) */}
+          <aside
+            className={`hidden lg:flex lg:col-span-5 relative flex-col justify-between p-8 xl:p-10 text-white overflow-hidden transition-colors duration-300 ${
+              isWorker
+                ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-600'
+                : 'bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600'
+            }`}
+          >
+            {/* Decorative Colorful Glows */}
             <div
-              role="tablist"
-              aria-label="Authentication mode"
-              className="grid grid-cols-2 rounded-xl bg-slate-100 p-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'register'}
-                onClick={() => handleModeChange('register')}
-                className={`rounded-lg py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-white text-blue-600 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Register
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                onClick={() => handleModeChange('login')}
-                className={`rounded-lg py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-white text-blue-600 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Log In
-              </button>
-            </div>
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 -right-16 h-56 w-56 rounded-full bg-white/15 blur-2xl"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-20 -left-16 h-64 w-64 rounded-full bg-amber-300/20 blur-2xl"
+            />
 
-            {/* Heading */}
-            <div className="mt-5 sm:mt-6 text-center sm:text-left">
-              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-                {mode === 'register'
-                  ? role === 'consumer'
-                    ? 'Create your Consumer account'
-                    : 'Create your Worker account'
-                  : role === 'consumer'
-                    ? 'Good to see you again'
-                    : 'Welcome back, Partner'}
-              </h1>
-              <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                {mode === 'register'
-                  ? role === 'consumer'
-                    ? 'Sign up to find real available workers in your city.'
-                    : 'Register your skills and city so nearby residents can book you.'
-                  : role === 'consumer'
-                    ? 'Sign in to track your bookings or find trusted help nearby.'
-                    : 'Sign in to view incoming requests and manage your schedule.'}
-              </p>
-            </div>
-
-            {/* Role Selector */}
-            <div className="mt-5">
-              <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Select Role
+            <div className="relative z-10">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3.5 py-1 text-xs font-semibold tracking-wide backdrop-blur-sm">
+                <span className="h-2 w-2 rounded-full bg-amber-300" />
+                {isWorker ? 'Worker Partner Portal' : 'Neighborhood Access'}
               </span>
-              <div
-                role="radiogroup"
-                aria-label="Account role"
-                className="grid grid-cols-2 gap-2 sm:gap-2.5"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={role === 'consumer'}
-                  onClick={() => handleRoleChange('consumer')}
-                  className={`flex items-center gap-2 sm:gap-2.5 rounded-xl border px-2.5 sm:px-3.5 py-2.5 text-left transition-all cursor-pointer ${
-                    role === 'consumer'
-                      ? 'border-blue-600 bg-blue-50/70 text-blue-700 ring-2 ring-blue-600/15'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span
-                    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                      role === 'consumer'
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    <svg
-                      aria-hidden="true"
-                      className="h-4 w-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                      <circle cx="12" cy="7" r="4" />
-                    </svg>
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs sm:text-sm font-semibold leading-tight">
-                      User
-                    </span>
-                    <span className="block truncate text-[11px] sm:text-xs opacity-80">
-                      Consumer
-                    </span>
-                  </span>
-                </button>
 
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={role === 'worker'}
-                  onClick={() => handleRoleChange('worker')}
-                  className={`flex items-center gap-2 sm:gap-2.5 rounded-xl border px-2.5 sm:px-3.5 py-2.5 text-left transition-all cursor-pointer ${
-                    role === 'worker'
-                      ? 'border-blue-600 bg-blue-50/70 text-blue-700 ring-2 ring-blue-600/15'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span
-                    className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                      role === 'worker'
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
+              <h2 className="mt-6 font-display text-3xl font-extrabold tracking-tight leading-tight">
+                {mode === 'login'
+                  ? 'Pick up right where you left off.'
+                  : isWorker
+                    ? 'Turn your local skills into steady work.'
+                    : 'Trusted local help, right in your city.'}
+              </h2>
+
+              <p className="mt-3 text-sm leading-relaxed text-white/85">
+                {mode === 'login'
+                  ? 'Sign in to manage bookings, view service requests, and stay connected with your local community.'
+                  : isWorker
+                    ? 'Create your verified service profile, choose your category, and receive direct bookings nearby.'
+                    : 'Join in seconds to discover real available professionals across Indian cities.'}
+              </p>
+
+              {/* Colorful Service Category Pills */}
+              {showcaseCategories.length > 0 && (
+                <div className="mt-7">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-white/75 mb-2.5">
+                    Popular Service Categories
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {showcaseCategories.map((cat, idx) => (
+                      <span
+                        key={cat.id}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium backdrop-blur-xs ${
+                          categoryChipColors[idx % categoryChipColors.length]
+                        }`}
+                      >
+                        {cat.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Feature Cards */}
+            <div className="relative z-10 mt-8 space-y-2.5">
+              <div className="flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-sm">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400/25 text-amber-200">
+                  <svg
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                   >
-                    <svg
-                      aria-hidden="true"
-                      className="h-4 w-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-                    </svg>
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs sm:text-sm font-semibold leading-tight">
-                      Worker
-                    </span>
-                    <span className="block truncate text-[11px] sm:text-xs opacity-80">
-                      Service Provider
-                    </span>
-                  </span>
-                </button>
+                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                </span>
+                <div className="text-xs">
+                  <div className="font-semibold text-white">
+                    Pan-India City Matching
+                  </div>
+                  <div className="text-white/75">
+                    Real local professionals filtered by your city
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-sm">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-400/25 text-emerald-200">
+                  <svg
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </span>
+                <div className="text-xs">
+                  <div className="font-semibold text-white">
+                    Verified Two-Sided Accounts
+                  </div>
+                  <div className="text-white/75">
+                    Dedicated Consumer and Worker dashboards
+                  </div>
+                </div>
               </div>
             </div>
+          </aside>
+
+          {/* Right Form Panel */}
+          <div className="lg:col-span-7 flex flex-col">
+            {/* Colorful Top Accent Banner (Mobile / Tablet) */}
+            <div
+              className={`lg:hidden px-4 xs:px-5 py-3.5 text-white ${
+                isWorker
+                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600'
+                  : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-xs">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                  {isWorker ? 'Worker Portal' : 'Consumer Access'}
+                </span>
+                <span className="text-[11px] font-medium text-white/85">
+                  {mode === 'login' ? 'Account Sign In' : 'New Registration'}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 xs:p-5 sm:p-8 flex-1">
+              {/* Mode Switcher: Register | Log In */}
+              <div
+                role="tablist"
+                aria-label="Authentication mode"
+                className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1.5 border border-slate-200/70"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'register'}
+                  onClick={() => handleModeChange('register')}
+                  className={`rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    mode === 'register'
+                      ? isWorker
+                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm shadow-emerald-600/25'
+                        : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  Register
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'login'}
+                  onClick={() => handleModeChange('login')}
+                  className={`rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    mode === 'login'
+                      ? isWorker
+                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm shadow-emerald-600/25'
+                        : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  Log In
+                </button>
+              </div>
+
+              {/* Heading */}
+              <div className="mt-5 sm:mt-6 text-center sm:text-left">
+                <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+                  {mode === 'register'
+                    ? role === 'consumer'
+                      ? 'Create your Consumer account'
+                      : 'Create your Worker account'
+                    : 'Welcome back'}
+                </h1>
+                <p className="mt-1 text-xs sm:text-sm text-slate-600">
+                  {mode === 'register'
+                    ? role === 'consumer'
+                      ? 'Sign up to find real available workers in your city.'
+                      : 'Register your skills and city so nearby residents can book you.'
+                    : 'Sign in with your registered email or 10-digit phone number.'}
+                </p>
+              </div>
+
+              {/* Role Selector */}
+              <div className="mt-5">
+                <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Select Role
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Account role"
+                  className="grid grid-cols-2 gap-2 sm:gap-3"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={role === 'consumer'}
+                    onClick={() => handleRoleChange('consumer')}
+                    className={`flex items-center gap-2 sm:gap-3 rounded-xl border px-2.5 sm:px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                      role === 'consumer'
+                        ? 'border-blue-500 bg-gradient-to-br from-blue-50 via-indigo-50/80 to-violet-50/70 text-blue-800 ring-2 ring-blue-500/20 shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/30'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg transition-all ${
+                        role === 'consumer'
+                          ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/30'
+                          : 'bg-blue-50 text-blue-600'
+                      }`}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        className="h-4 w-4"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-semibold leading-tight">
+                        User
+                      </span>
+                      <span className="block truncate text-[11px] sm:text-xs opacity-80">
+                        Consumer
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={role === 'worker'}
+                    onClick={() => handleRoleChange('worker')}
+                    className={`flex items-center gap-2 sm:gap-3 rounded-xl border px-2.5 sm:px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                      role === 'worker'
+                        ? 'border-emerald-500 bg-gradient-to-br from-emerald-50 via-teal-50/80 to-cyan-50/70 text-emerald-800 ring-2 ring-emerald-500/20 shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/30'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg transition-all ${
+                        role === 'worker'
+                          ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-600/30'
+                          : 'bg-emerald-50 text-emerald-600'
+                      }`}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        className="h-4 w-4"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                      </svg>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-semibold leading-tight">
+                        Worker
+                      </span>
+                      <span className="block truncate text-[11px] sm:text-xs opacity-80">
+                        Service Provider
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
 
             {authError ? (
               <div
@@ -1182,54 +1301,31 @@ export function AuthPage({
                       label="Email / Phone"
                       error={errors.identifier}
                     >
-                      <div className="relative">
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"
-                        >
-                          <svg
-                            className="h-4 w-4"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                            <circle cx="12" cy="7" r="4" />
-                          </svg>
-                        </span>
-                        <input
-                          id="login-identifier"
-                          type="text"
-                          autoComplete="username"
-                          value={loginForm.identifier}
-                          placeholder="Registered email or 10-digit phone"
-                          aria-invalid={Boolean(errors.identifier)}
-                          aria-describedby={
-                            errors.identifier
-                              ? 'login-identifier-error'
-                              : undefined
-                          }
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setLoginForm((prev) => ({
-                              ...prev,
-                              identifier: val,
-                            }));
-                            revalidateIfActive('identifier', val);
-                          }}
-                          onBlur={() =>
-                            handleBlur('identifier', loginForm.identifier)
-                          }
-                          className={getInputClasses(
-                            Boolean(errors.identifier),
-                            false,
-                            true
-                          )}
-                        />
-                      </div>
+                      <input
+                        id="login-identifier"
+                        type="text"
+                        autoComplete="username"
+                        value={loginForm.identifier}
+                        placeholder="Registered email or 10-digit phone"
+                        aria-invalid={Boolean(errors.identifier)}
+                        aria-describedby={
+                          errors.identifier
+                            ? 'login-identifier-error'
+                            : undefined
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setLoginForm((prev) => ({
+                            ...prev,
+                            identifier: val,
+                          }));
+                          revalidateIfActive('identifier', val);
+                        }}
+                        onBlur={() =>
+                          handleBlur('identifier', loginForm.identifier)
+                        }
+                        className={getInputClasses(Boolean(errors.identifier))}
+                      />
                     </FieldWrapper>
 
                     <FieldWrapper
@@ -1244,7 +1340,6 @@ export function AuthPage({
                         autoComplete="current-password"
                         hasError={Boolean(errors.password)}
                         showPassword={showPassword}
-                        showLeadingIcon
                         onToggleShow={() => setShowPassword((prev) => !prev)}
                         onChange={handlePasswordChange}
                         onBlur={() =>
@@ -1416,10 +1511,10 @@ export function AuthPage({
                                     handleSelectWorkerCategory(cat.id)
                                   }
                                   aria-checked={selected}
-                                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                  className={`rounded-full px-3 py-1 text-xs font-medium transition-all cursor-pointer ${
                                     selected
-                                      ? 'bg-blue-600 text-white shadow-2xs'
-                                      : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs shadow-emerald-600/25'
+                                      : 'border border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/40'
                                   }`}
                                 >
                                   {cat.name}
@@ -1522,7 +1617,11 @@ export function AuthPage({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="mt-2 w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-600/25 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  className={`mt-2 w-full rounded-xl px-5 py-3 text-sm font-semibold text-white shadow-lg active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isWorker
+                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 shadow-emerald-600/25 hover:from-emerald-700 hover:via-teal-700 hover:to-cyan-700 hover:shadow-xl hover:shadow-emerald-600/30 focus-visible:outline-emerald-600'
+                      : 'bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 shadow-blue-600/25 hover:from-blue-700 hover:via-indigo-700 hover:to-violet-700 hover:shadow-xl hover:shadow-blue-600/30 focus-visible:outline-blue-600'
+                  }`}
                 >
                   {isSubmitting
                     ? mode === 'register'
@@ -1535,34 +1634,18 @@ export function AuthPage({
                       : `Log In as ${role === 'consumer' ? 'User' : 'Worker'}`}
                 </button>
 
-                {mode === 'login' ? (
-                  <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-[11px] font-medium text-slate-500">
-                    <svg
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 shrink-0 text-blue-600"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-                    </svg>
-                    <span>
-                      Direct city-based matching · Real local neighbors
-                    </span>
-                  </div>
-                ) : null}
-
-                <p className="pt-1 text-center text-sm text-slate-600">
+                <p className="pt-2 text-center text-sm text-slate-600">
                   {mode === 'login' ? (
                     <>
                       Don&apos;t have an account?{' '}
                       <button
                         type="button"
                         onClick={() => handleModeChange('register')}
-                        className="font-semibold text-blue-600 hover:text-blue-700 hover:underline underline-offset-4 cursor-pointer"
+                        className={`font-semibold hover:underline underline-offset-4 cursor-pointer ${
+                          isWorker
+                            ? 'text-emerald-600 hover:text-emerald-700'
+                            : 'text-indigo-600 hover:text-indigo-700'
+                        }`}
                       >
                         Register now
                       </button>
@@ -1573,7 +1656,11 @@ export function AuthPage({
                       <button
                         type="button"
                         onClick={() => handleModeChange('login')}
-                        className="font-semibold text-blue-600 hover:text-blue-700 hover:underline underline-offset-4 cursor-pointer"
+                        className={`font-semibold hover:underline underline-offset-4 cursor-pointer ${
+                          isWorker
+                            ? 'text-emerald-600 hover:text-emerald-700'
+                            : 'text-indigo-600 hover:text-indigo-700'
+                        }`}
                       >
                         Log in instead
                       </button>
