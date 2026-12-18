@@ -3,6 +3,7 @@ import { AdminDashboardPage } from './components/admin/AdminDashboardPage';
 import { AuthPage, type AuthenticatedUser } from './components/AuthPage';
 import { BrandLogo } from './components/BrandLogo';
 import { HomePage, type InfoDialogKind } from './components/HomePage';
+import { LandingAnimatedBackground } from './components/LandingAnimatedBackground';
 import { SupportNotificationProvider } from './components/SupportNotificationContext';
 import { WorkerDashboardPage } from './components/WorkerDashboardPage';
 import { SITE_CONFIG } from './config/site';
@@ -1891,16 +1892,8 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-dvh flex flex-col bg-white text-slate-900">
-      {/* Subtle Light-Mode Ambient Background */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[560px] bg-[radial-gradient(ellipse_75%_60%_at_50%_-10%,rgba(37,99,235,0.12),rgba(59,130,246,0.03)_55%,transparent)]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[480px] opacity-35 [background-image:radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_70%_70%_at_50%_30%,#000_25%,transparent_100%)]"
-      />
+    <div className="relative min-h-dvh flex flex-col bg-white text-slate-900 overflow-x-clip">
+      <LandingAnimatedBackground />
 
       {/* Simple Header */}
       <header className="relative z-10 w-full border-b border-slate-200/70 bg-white/80 backdrop-blur-md">
