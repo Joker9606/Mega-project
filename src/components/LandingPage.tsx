@@ -1,7 +1,6 @@
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import homeRepairToolsImg from '../assets/landing/home-repair-tools.jpg';
 import householdHelpImg from '../assets/landing/household-help.jpg';
-import neighborhoodHousesImg from '../assets/landing/neighborhood-houses.jpg';
 import { SITE_CONFIG } from '../config/site';
 import type { AuthMode, UserRole } from '../utils/authValidation';
 import { BrandLogo } from './BrandLogo';
@@ -15,45 +14,6 @@ interface LandingPageProps {
   onOpenAuth: (mode: AuthMode, role: UserRole) => void;
   onOpenInfoDialog: (dialog: LandingInfoDialogKind) => void;
 }
-
-interface ServiceVisualCard {
-  id: string;
-  title: string;
-  subtitle: string;
-  image: string;
-  alt: string;
-}
-
-const SERVICE_VISUAL_CARDS: ServiceVisualCard[] = [
-  {
-    id: 'electrical',
-    title: 'Electrical & Repairs',
-    subtitle: 'Switches, wiring, fans, lighting & everyday fixes.',
-    image: '/images/landing/service-electrical.jpg',
-    alt: 'Electrical switchboard and repair tools illustration',
-  },
-  {
-    id: 'plumbing',
-    title: 'Plumbing & Fittings',
-    subtitle: 'Taps, pipelines, leak checks & bathroom maintenance.',
-    image: '/images/landing/service-plumbing.jpg',
-    alt: 'Plumbing pipes, valve, and wrench illustration',
-  },
-  {
-    id: 'carpentry',
-    title: 'Carpentry & Painting',
-    subtitle: 'Woodwork, shelves, doors & fresh interior walls.',
-    image: '/images/landing/service-carpentry.jpg',
-    alt: 'Paint roller, wooden cabinet, and carpentry plane illustration',
-  },
-  {
-    id: 'homecare',
-    title: 'Home Care & Daily Help',
-    subtitle: 'Cooking, housekeeping, tailoring & household support.',
-    image: '/images/landing/service-homecare.jpg',
-    alt: 'Home cooking pot, indoor plant, broom, and sewing spool illustration',
-  },
-];
 
 const HERO_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -302,64 +262,8 @@ export function LandingPage({
             </div>
           </section>
 
-          {/* Project Services Showcase Strip */}
-          <section className="mx-auto max-w-6xl xl:max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.5, ease: HERO_EASE }}
-              className="text-center max-w-2xl mx-auto mb-10"
-            >
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                Everyday Services Around Your Neighborhood
-              </h2>
-              <p className="mt-2.5 text-sm sm:text-base text-slate-600">
-                Browse essential home repairs and daily support offered by real
-                workers registered in your city.
-              </p>
-            </motion.div>
-
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {SERVICE_VISUAL_CARDS.map((card, index) => (
-                <motion.button
-                  key={card.id}
-                  type="button"
-                  initial={{ opacity: 0, y: 22 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.2 }}
-                  transition={{
-                    duration: 0.5,
-                    delay: index * 0.08,
-                    ease: HERO_EASE,
-                  }}
-                  whileHover={{ y: -6 }}
-                  onClick={onOpenRoleSelect}
-                  className="group text-left rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs hover:border-blue-200 hover:shadow-xl hover:shadow-blue-600/8 transition-shadow cursor-pointer"
-                >
-                  <div className="overflow-hidden rounded-xl bg-slate-50 aspect-[16/10] border border-slate-100">
-                    <img
-                      src={card.image}
-                      alt={card.alt}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                  </div>
-                  <div className="px-1.5 pt-3.5 pb-1">
-                    <h3 className="font-display text-base font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
-                      {card.title}
-                    </h3>
-                    <p className="mt-1 text-xs sm:text-sm leading-relaxed text-slate-600">
-                      {card.subtitle}
-                    </p>
-                  </div>
-                </motion.button>
-              ))}
-            </div>
-          </section>
-
           {/* Two-Role Showcase (Consumers & Workers) */}
-          <section className="mx-auto max-w-6xl xl:max-w-7xl px-4 sm:px-6 lg:px-8 pt-6 pb-8">
+          <section className="mx-auto max-w-6xl xl:max-w-7xl px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 pb-12 sm:pb-16">
             <div className="grid gap-6 md:grid-cols-2">
               {/* Consumer Card */}
               <motion.div
@@ -436,24 +340,6 @@ export function LandingPage({
               </motion.div>
             </div>
           </section>
-
-          {/* Neighborhood Watercolor Skyline Strip */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.65, ease: HERO_EASE }}
-            className="mx-auto max-w-6xl xl:max-w-7xl px-4 sm:px-6 lg:px-8 pt-4"
-          >
-            <div className="overflow-hidden rounded-t-3xl border-x border-t border-slate-200/60 bg-white">
-              <img
-                src={neighborhoodHousesImg}
-                alt="Watercolor illustration of a welcoming neighborhood street"
-                loading="lazy"
-                className="w-full max-h-48 sm:max-h-56 object-cover object-bottom"
-              />
-            </div>
-          </motion.div>
         </main>
 
         {/* Clean Footer */}
