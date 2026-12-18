@@ -44,6 +44,7 @@ import {
   type StoredAccount,
 } from '../utils/networkStore';
 import { BrandLogo } from './BrandLogo';
+import { AuthShowcasePanel } from './AuthShowcasePanel';
 import { CitySelector } from './CitySelector';
 
 export interface AuthenticatedUser {
@@ -98,14 +99,19 @@ const INITIAL_LOGIN: LoginValues = {
   password: '',
 };
 
-function getInputClasses(hasError: boolean, extraRightPadding = false): string {
+function getInputClasses(
+  hasError: boolean,
+  extraRightPadding = false,
+  extraLeftPadding = false
+): string {
   const base =
-    'w-full rounded-xl border px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2';
-  const padding = extraRightPadding ? 'pr-11' : '';
+    'w-full rounded-xl border py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all focus:outline-none focus:ring-2';
+  const leftPad = extraLeftPadding ? 'pl-10' : 'pl-3.5';
+  const rightPad = extraRightPadding ? 'pr-11' : 'pr-3.5';
   const state = hasError
     ? 'border-red-500 bg-red-50/30 focus:border-red-500 focus:ring-red-500/20'
     : 'border-slate-200 bg-white hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15';
-  return `${base} ${padding} ${state}`;
+  return `${base} ${leftPad} ${rightPad} ${state}`;
 }
 
 interface FieldWrapperProps {
@@ -169,6 +175,7 @@ interface PasswordInputProps {
   autoComplete: string;
   hasError: boolean;
   showPassword: boolean;
+  showLeadingIcon?: boolean;
   onToggleShow: () => void;
   onChange: (value: string) => void;
   onBlur: () => void;
@@ -181,12 +188,32 @@ function PasswordInput({
   autoComplete,
   hasError,
   showPassword,
+  showLeadingIcon = false,
   onToggleShow,
   onChange,
   onBlur,
 }: PasswordInputProps) {
   return (
     <div className="relative">
+      {showLeadingIcon ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+        </span>
+      ) : null}
       <input
         id={id}
         type={showPassword ? 'text' : 'password'}
@@ -197,7 +224,7 @@ function PasswordInput({
         aria-describedby={hasError ? `${id}-error` : undefined}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
-        className={getInputClasses(hasError, true)}
+        className={getInputClasses(hasError, true, showLeadingIcon)}
       />
       <button
         type="button"
@@ -899,10 +926,16 @@ export function AuthPage({
         </div>
       </header>
 
-      {/* Centered Auth Card */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-3.5 xs:px-4 sm:px-6 lg:px-8 py-7 sm:py-12">
-        <div className="w-full max-w-lg">
-          <div className="rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white p-4 xs:p-5 sm:p-8 shadow-xl shadow-slate-900/5">
+      {/* Two-Column Relatable Auth Layout */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-3.5 xs:px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-12">
+        <div className="mx-auto w-full max-w-6xl grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          <div className="lg:col-span-6">
+            <AuthShowcasePanel mode={mode} role={role} variant="desktop" />
+          </div>
+
+          <div className="lg:col-span-6 w-full max-w-lg mx-auto">
+            <AuthShowcasePanel mode={mode} role={role} variant="mobile" />
+            <div className="rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white p-4 xs:p-5 sm:p-8 shadow-xl shadow-slate-900/5">
             {/* Mode Switcher: Register | Log In */}
             <div
               role="tablist"
@@ -944,14 +977,18 @@ export function AuthPage({
                   ? role === 'consumer'
                     ? 'Create your Consumer account'
                     : 'Create your Worker account'
-                  : 'Welcome back'}
+                  : role === 'consumer'
+                    ? 'Good to see you again'
+                    : 'Welcome back, Partner'}
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
                 {mode === 'register'
                   ? role === 'consumer'
                     ? 'Sign up to find real available workers in your city.'
                     : 'Register your skills and city so nearby residents can book you.'
-                  : 'Sign in with your registered email or 10-digit phone number.'}
+                  : role === 'consumer'
+                    ? 'Sign in to track your bookings or find trusted help nearby.'
+                    : 'Sign in to view incoming requests and manage your schedule.'}
               </p>
             </div>
 
@@ -1145,31 +1182,54 @@ export function AuthPage({
                       label="Email / Phone"
                       error={errors.identifier}
                     >
-                      <input
-                        id="login-identifier"
-                        type="text"
-                        autoComplete="username"
-                        value={loginForm.identifier}
-                        placeholder="Registered email or 10-digit phone"
-                        aria-invalid={Boolean(errors.identifier)}
-                        aria-describedby={
-                          errors.identifier
-                            ? 'login-identifier-error'
-                            : undefined
-                        }
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setLoginForm((prev) => ({
-                            ...prev,
-                            identifier: val,
-                          }));
-                          revalidateIfActive('identifier', val);
-                        }}
-                        onBlur={() =>
-                          handleBlur('identifier', loginForm.identifier)
-                        }
-                        className={getInputClasses(Boolean(errors.identifier))}
-                      />
+                      <div className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"
+                        >
+                          <svg
+                            className="h-4 w-4"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                            <circle cx="12" cy="7" r="4" />
+                          </svg>
+                        </span>
+                        <input
+                          id="login-identifier"
+                          type="text"
+                          autoComplete="username"
+                          value={loginForm.identifier}
+                          placeholder="Registered email or 10-digit phone"
+                          aria-invalid={Boolean(errors.identifier)}
+                          aria-describedby={
+                            errors.identifier
+                              ? 'login-identifier-error'
+                              : undefined
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setLoginForm((prev) => ({
+                              ...prev,
+                              identifier: val,
+                            }));
+                            revalidateIfActive('identifier', val);
+                          }}
+                          onBlur={() =>
+                            handleBlur('identifier', loginForm.identifier)
+                          }
+                          className={getInputClasses(
+                            Boolean(errors.identifier),
+                            false,
+                            true
+                          )}
+                        />
+                      </div>
                     </FieldWrapper>
 
                     <FieldWrapper
@@ -1184,6 +1244,7 @@ export function AuthPage({
                         autoComplete="current-password"
                         hasError={Boolean(errors.password)}
                         showPassword={showPassword}
+                        showLeadingIcon
                         onToggleShow={() => setShowPassword((prev) => !prev)}
                         onChange={handlePasswordChange}
                         onBlur={() =>
@@ -1474,7 +1535,27 @@ export function AuthPage({
                       : `Log In as ${role === 'consumer' ? 'User' : 'Worker'}`}
                 </button>
 
-                <p className="pt-2 text-center text-sm text-slate-600">
+                {mode === 'login' ? (
+                  <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-[11px] font-medium text-slate-500">
+                    <svg
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-blue-600"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                    </svg>
+                    <span>
+                      Direct city-based matching · Real local neighbors
+                    </span>
+                  </div>
+                ) : null}
+
+                <p className="pt-1 text-center text-sm text-slate-600">
                   {mode === 'login' ? (
                     <>
                       Don&apos;t have an account?{' '}
@@ -1501,6 +1582,7 @@ export function AuthPage({
                 </p>
               </form>
             )}
+            </div>
           </div>
         </div>
       </main>
